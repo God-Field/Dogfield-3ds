@@ -26,6 +26,10 @@ static std::string lookupSectionKey(const nlohmann::json& root, const std::strin
     return kit->get<std::string>();
 }
 
+bool I18n::has(const std::string& section, const std::string& key) const {
+    return !lookupSectionKey(activeTexts_, section, key).empty() || !lookupSectionKey(fallbackTexts_, section, key).empty();
+}
+
 std::string I18n::text(const std::string& section, const std::string& key) const {
     std::string res = lookupSectionKey(activeTexts_, section, key);
     if (!res.empty()) return res;
@@ -42,13 +46,10 @@ std::string I18n::replaceFirst(const std::string& src, const std::string& token,
     return out;
 }
 
-std::string I18n::formatAttackSummary(int atk, int hitRate) const {
-    std::string s = replaceFirst(game("atk"), "{{atk}}", std::to_string(atk));
-    if (hitRate > 0) {
-        std::string hr = replaceFirst(game("hitRate"), "{{hitRate}}", std::to_string(hitRate));
-        s += " " + hr;
-    }
-    return s;
+std::string I18n::formatAttackSummary(int atk, int hitRate, bool isPlus) const {
+    if (isPlus) return replaceFirst(game("plusAtk"), "{{atk}}", std::to_string(atk));
+    const std::string damage = replaceFirst(game("atk"), "{{atk}}", std::to_string(atk));
+    return hitRate == 0 ? damage : replaceFirst(game("hitRate"), "{{hitRate}}", std::to_string(hitRate)) + damage;
 }
 
 } // namespace gf

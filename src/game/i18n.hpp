@@ -13,11 +13,13 @@ public:
     const std::string& languageKey() const { return langKey_; }
     void setLanguageKey(const std::string& key) { langKey_ = key; }
 
+    bool has(const std::string& section, const std::string& key) const;
     std::string text(const std::string& section, const std::string& key) const;
     std::string app(const std::string& key) const { return text("app", key); }
     std::string home(const std::string& key) const { return text("home", key); }
     std::string menu(const std::string& key) const { return text("menu", key); }
     std::string duel(const std::string& key) const { return text("duel", key); }
+    std::string training(const std::string& key) const { return text("training", key); }
     std::string privateRoom(const std::string& key) const { return text("private", key); }
     std::string game(const std::string& key) const { return text("game", key); }
     std::string settings(const std::string& key) const { return text("settings", key); }
@@ -36,7 +38,7 @@ public:
     std::string abilityText(const std::string& key) const { return text("abilities", key); }
     std::string langName(const std::string& key) const { return text("langNames", key); }
 
-    std::string formatAttackSummary(int atk, int hitRate) const;
+    std::string formatAttackSummary(int atk, int hitRate, bool isPlus = false) const;
     static std::string replaceFirst(const std::string& src, const std::string& token, const std::string& val);
 
 private:

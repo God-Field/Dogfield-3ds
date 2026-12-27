@@ -273,8 +273,8 @@ struct ModeInfo {
 inline const std::vector<ModeInfo>& menuModes() {
     static const std::vector<ModeInfo> modes = {
         {"training", false, false, 0},
-        {"duel", true, true, 10},
         {"private", false, false, 0},
+        {"duel", true, true, 10},
     };
     return modes;
 }

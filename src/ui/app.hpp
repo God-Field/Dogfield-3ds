@@ -1,15 +1,19 @@
 #pragma once
 
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
 #include "audio/audio_manager.hpp"
 #include "game/battle_director.hpp"
+#include "game/card_summary.hpp"
 #include "game/catalog.hpp"
 #include "game/i18n.hpp"
 #include "game/types.hpp"
 #include "gfx/assets.hpp"
+#include "gfx/painter.hpp"
 #include "gfx/stereo_renderer.hpp"
 #include "net/config.hpp"
 #include "net/net_manager.hpp"
@@ -29,6 +33,24 @@ enum class BattleTab {
     Hand,
     Roster,
     Chat
+};
+
+/** Something that opens over the bottom screen. */
+enum class Sheet {
+    None,
+    Trainees,
+    Tiebreak,
+    Language,
+    Abandon,
+    DeleteAccount
+};
+
+/** A chat message that rises over the top screen. */
+struct FloatingMessage {
+    std::string sender;
+    std::string text;
+    bool isTeam = false;
+    float ageMs = 0.0f;
 };
 
 struct RankingRow {
@@ -51,6 +73,7 @@ private:
     AudioManager& audio_;
     Assets& assets_;
     StereoRenderer& gfx_;
+    Painter paint_;
 
     AppConfig config_;
     AccountStore accounts_;
@@ -62,6 +85,8 @@ private:
     Page page_ = Page::Home;
     bool quit_ = false;
     float timeSec_ = 0.0f;
+    float frameMs_ = 0.0f;
+    std::function<void()> deferred_; // runs before the next frame; the keyboard must not open while one is drawn
 
     // Status & overlays
     std::string statusBanner_;
@@ -71,7 +96,8 @@ private:
     int bibleSelectedIdx_ = 0;
     float bibleScroll_ = 0.0f;
     bool exchangeOpen_ = false;
-    bool confirmDeleteOpen_ = false;
+    Sheet sheet_ = Sheet::None;
+    bool areTapsBlocked_ = false; // the page under a sheet does not react
 
     // Home / Menu / Duel state
     int homeFocus_ = 0;
@@ -89,6 +115,7 @@ private:
     uint32_t duelRecordTag_ = 0;
     uint32_t duelRankTag_ = 0;
     bool duelSearching_ = false;
+    float rankingScroll_ = 0.0f;
 
     // Room & Battle state
     std::string roomMode_;
@@ -104,15 +131,15 @@ private:
     int selectedHandCursor_ = 0;
     int selectedTargetCursor_ = 0;
     BattleTab battleTab_ = BattleTab::Hand;
-    float handScroll_ = 0.0f;
-    float rosterScroll_ = 0.0f;
+    bool areMiraclesShown_ = false;
+    std::unordered_map<int, float> giftOpenings_; // how long the gifts on the hand have been opening, by card
     float chatScroll_ = 0.0f;
-    int lobbyFocus_ = 0;
     int trainingPlayers_ = 2;
-    int settingsFocus_ = 0;
+    std::optional<int> trainingTiebreak_;
 
     // Private room chat
     std::vector<ChatMessage> chatLog_;
+    std::vector<FloatingMessage> floatingMessages_;
     bool chatToTeam_ = false;
     bool chatHidden_ = false;
     int chatTeamKey_ = 0;
@@ -131,9 +158,52 @@ private:
     void startTraining();
     void sendRoomAction(const std::string& action, const nlohmann::json& extra = nlohmann::json::object());
 
-    // UI widget helpers
-    bool drawButton(float x, float y, float w, float h, const std::string& label, uint32_t bg, uint32_t fg, bool focused = false, float scale = 0.45f);
-    void drawCardThumb(const ItemDefinition* model, float x, float y, float w, float h, bool selected = false, int order = 0, bool disabled = false, bool disguised = false, bool used = false);
+    void askText(const std::string& hint, const std::string& initial, int maxLength, std::function<void(const std::string&)> done);
+    void askName(std::function<void()> then = {});
+    void askServerUrl();
+    void setServer(const std::string& profile);
+    void openBible();
+    void goHome();
+    void submitName();
+    void enterMode(int index);
+    void createRoom(const std::string& mode, nlohmann::json extra = nlohmann::json::object());
+    void startDuel();
+    void writeMessage();
+    void selectTiebreak(std::optional<int> gf);
+    void submitCommand();
+    void answerOffer(bool isBuying);
+    void aimAtNextEnemy(int step);
+    void leaveBattle();
+    void toggleCard(int slot);
+
+    // Touch
+    bool taps(float x, float y, float w, float h) const;
+    /** Darkens what was drawn there while it is held, and tells when it is tapped. */
+    bool press(float x, float y, float w, float h, float radius);
+
+    // Shared parts (widgets.cpp)
+    void drawBackdrop(const std::string& name, bool isBottom);
+    void drawTitleBar(const std::string& title, const std::string& right = "");
+    /** The bars of the bottom screen, with their buttons. */
+    void drawNavigation(bool hasBack);
+    void drawFooter(bool hasSettings);
+    bool drawBarButton(float x, float y, float w, const std::string& icon, const std::string& label = "", bool isActive = false);
+    void drawFocus(float x, float y, float w, float h, float radius);
+    bool drawMainAction(float x, float y, float w, float h, const std::string& label, bool isFocused = false, bool isEnabled = true);
+    bool drawPlateButton(float x, float y, float w, float h, const std::string& label, float size, uint32_t fill, uint32_t ink, bool isFocused = false);
+    bool drawTiebreakButton(float x, float y, std::optional<int> gf, bool isEnabled);
+    void drawGf(float x, float y, float w, float h, float size, std::optional<int> gf);
+    void drawModeCard(float x, float y, float w, float h, int index, const std::string& strip);
+    bool drawServerChoice(float x, float y, float w);
+    void drawNameBadge(float x, float y, float w, float h, const Fighter& fighter);
+    void drawBubbleFrame(float x, float y, float w, const std::string& title, uint32_t color);
+    void drawItemBubble(float x, float y, float w, const ItemDefinition& item, const ItemDisplay& display = {}, bool isDisguised = false, float turn = 0.0f);
+    void drawCurseBubble(float x, float y, float w, const std::string& curse);
+    void drawGuardianBubble(float x, float y, float w, const std::string& guardian);
+    void drawPanel(float x, float y, float w, float h, const PanelLook& look);
+    void drawAlert();
+    void drawSheet(Sheet sheet);
+    std::string userCount(int index) const;
 
     // Update & Render per screen
     void updateHome();
@@ -144,19 +214,43 @@ private:
     void updateBible();
     void updateSettings();
 
-    void renderTopHome(int eye);
+    void renderTopHome();
     void renderBottomHome();
-    void renderTopMenu(int eye);
+    void renderTopMenu();
     void renderBottomMenu();
-    void renderTopDuel(int eye);
+    void renderTopDuel();
     void renderBottomDuel();
-    void renderTopRoomLobby(int eye);
+    void renderTopRoomLobby();
     void renderBottomRoomLobby();
-    void renderTopBattle(int eye);
-    void renderBottomBattle();
-    void renderTopBible(int eye);
+    void renderTopBible();
     void renderBottomBible();
+    void renderTopSettings();
     void renderBottomSettings();
+
+    void renderTopBattle();
+    void drawBoardSide(Side side);
+    void drawEffect(const PlayingEffect& effect);
+    void drawBanners();
+    void drawRoster();
+    void drawFloatingMessages();
+    void renderBottomBattle();
+    void drawBattleBar();
+    void drawHand();
+    void drawHandCard(const HandCard& card, bool isTrade, float x, float y, float size, float labelHeight, bool isFocused, bool isDisabled);
+    void drawActions();
+    void drawExchange();
+    void drawWideRoster();
+    void drawChat();
+    /** The words under a card of the hand. */
+    struct HandLabel { std::string text; uint32_t color = 0, ground = 0; };
+    HandLabel handLabel(const HandCard& card, bool isTrade) const;
+
+    // Bible
+    struct BibleTile { const ItemDefinition* item; float x, y; };
+    std::vector<BibleTile> bibleTiles() const;
+    std::string bibleNote(const std::string& key) const;
+    std::string bibleRate(const ItemDefinition& item) const;
+    void selectBiblePage(int page);
 };
 
 } // namespace gf

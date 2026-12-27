@@ -101,6 +101,7 @@ DefensePanel makeDefensePanel(const std::vector<const ItemDefinition*>& items, c
 
 struct PanelLook {
     bool valid = false;
+    bool isFramed = false; // sums have a frame in the colour of their element
     std::string text;
     std::string element;
     uint32_t fgColor = 0xFFFFFFFF;

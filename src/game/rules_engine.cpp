@@ -363,7 +363,8 @@ PanelLook lookOfAttackPanel(const AttackPanel& panel, const I18n& i18n) {
     int hr = panel.hitRate > 0 ? panel.hitRate : panel.items[0]->hitRate;
     look.text = i18n.formatAttackSummary(dmg, hr);
     look.fgColor = elementColorRGBA(look.element);
-    look.bgColor = 0xFFEEFFEE;
+    look.bgColor = 0xFFCCFFDD; // #ddffcc
+    look.isFramed = true;
     return look;
 }
 
@@ -378,15 +379,16 @@ PanelLook lookOfDefensePanel(const DefensePanel& panel, const I18n& i18n) {
     }
     if (!panel.response.empty()) {
         look.text = i18n.game(panel.response);
+        // The words are in the light colour, on the strong one.
         if (panel.response == "bounce") {
-            look.fgColor = 0xFF00BBEE; // #eebb00
-            look.bgColor = 0xFFEEFFFF; // #ffffee
+            look.fgColor = 0xFFEEFFFF; // #ffffee
+            look.bgColor = 0xFF00BBEE; // #eebb00
         } else if (panel.response == "reflect") {
-            look.fgColor = 0xFF9933FF; // #ff3399
-            look.bgColor = 0xFFFFEEFF; // #ffeeff
+            look.fgColor = 0xFFFFEEFF; // #ffeeff
+            look.bgColor = 0xFF9933FF; // #ff3399
         } else {
-            look.fgColor = 0xFF00AA00; // #00aa00
-            look.bgColor = 0xFFEEFFEE; // #eeffee
+            look.fgColor = 0xFFEEFFEE; // #eeffee
+            look.bgColor = 0xFF00AA00; // #00aa00
         }
         return look;
     }
@@ -395,7 +397,8 @@ PanelLook lookOfDefensePanel(const DefensePanel& panel, const I18n& i18n) {
     for (const auto* it : panel.items) totalDef += it->defense;
     look.text = I18n::replaceFirst(i18n.game("def"), "{{def}}", std::to_string(totalDef));
     look.fgColor = elementColorRGBA(look.element);
-    look.bgColor = 0xFFEEFFEE;
+    look.bgColor = 0xFFCCFFDD; // #ddffcc
+    look.isFramed = true;
     return look;
 }
 

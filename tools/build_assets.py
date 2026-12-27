@@ -1,22 +1,42 @@
 #!/usr/bin/env python3
 """
 Converts upstream Dogfield public/ assets into 3DS romfs/ and CIA meta/ assets.
-Must be run inside the devkitARM container (needs PIL, ffmpeg, tex3ds).
+Must be run inside the devkitARM container (needs PIL, fontTools, rsvg-convert, ffmpeg, tex3ds, mkbcfnt).
 """
 
 import json
-import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageDraw, ImageOps
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ROOT / "vendor" / "Dogfield" / "public"
 ROMFS = ROOT / "romfs"
 META = ROOT / "meta"
+
+# Icons of the original client (vendor/Dogfield/src/ui/icons.ts), drawn white and tinted at run time.
+ICONS = {
+    "back": "BACK_ICON", "reference": "REFERENCE_ICON", "settings": "SETTINGS_ICON",
+    "target": "TARGET_ARROW", "selection": "SELECTION_ICON", "miracles": "MIRACLES_ICON",
+    "swap": "SWAP_ARROW_ICON", "lock": "LOCK_ICON", "language": "LANGUAGE_ICON",
+    "ranking": "RANKING_ICON", "muted": "MUTED_ICON", "volume": "HIGH_VOLUME_ICON",
+    "close": "CLOSE_ICON", "send": "SEND_ICON", "chat-all": "ALL_CHAT_ICON",
+    "chat-team": "TEAM_CHAT_ICON", "chat-hidden": "HIDDEN_CHAT_ICON", "users": "ROOM_USERS_ICON",
+    "team/circle": "CIRCLE_ICON", "team/triangle": "TRIANGLE_ICON", "team/square": "SQUARE_ICON",
+}
+ICON_SIZE = 24
+CORNER_RADII = range(2, 21)
+
+# Text is drawn from the raster that is nearest to the wanted size, because the 3DS has no mipmaps for fonts.
+FONT_WEIGHTS = {"regular": 400, "bold": 700}
+FONT_PIXELS = (12, 24)
+FONT_RANGES = [(0x20, 0x7E), (0xA0, 0x17F), (0x18F, 0x18F), (0x1E9E, 0x1E9E), (0x400, 0x45F), (0x2010, 0x2027),
+               (0x2030, 0x203A), (0x20AC, 0x20AC), (0x2122, 0x2122), (0x2212, 0x2212)]
 
 
 def run(cmd, cwd=None):
@@ -39,10 +59,19 @@ def convert_image(src: Path, dst: Path, size: tuple[int, int], mode: str = "RGBA
             img.save(dst, "PNG")
 
 
-def pack_atlas(entries: list[tuple[str, Path, int, int]], out_t3x: Path, fmt: str, work_dir: Path, sheet_name: str, manifest: dict):
+def convert_all(jobs):
+    """Runs convert_image for each (args, kwargs); Pillow releases the GIL while it resamples."""
+    with ThreadPoolExecutor() as pool:
+        for future in [pool.submit(convert_image, *args, **kwargs) for args, kwargs in jobs]:
+            future.result()
+
+
+def pack_atlas(entries: list[tuple[str, Path, int, int]], out_t3x: Path, fmt: str, work_dir: Path, sheet_name: str, manifest: dict,
+               border: str = "transparent"):
     out_t3x.parent.mkdir(parents=True, exist_ok=True)
     t3s_path = work_dir / f"{sheet_name}.t3s"
-    lines = [f"--atlas -f {fmt} -z auto"]
+    # The border keeps a scaled sprite from picking up the colours of its neighbours.
+    lines = [f"--atlas -f {fmt} -z auto --border {border}"]
     for idx, (key, png_path, w, h) in enumerate(entries):
         lines.append(str(png_path))
         manifest[key] = {
@@ -52,29 +81,113 @@ def pack_atlas(entries: list[tuple[str, Path, int, int]], out_t3x: Path, fmt: st
             "h": h,
         }
     t3s_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    subprocess.run(["tex3ds", "-i", str(t3s_path), "-o", str(out_t3x)], check=True)
+    return ["tex3ds", "-i", str(t3s_path), "-o", str(out_t3x)]
+
+
+def build_icons(tmp: Path) -> list[tuple[str, Path, int, int]]:
+    source = (ROOT / "vendor" / "Dogfield" / "src" / "ui" / "icons.ts").read_text(encoding="utf-8")
+    out = tmp / "icons"
+    out.mkdir(parents=True, exist_ok=True)
+    entries = []
+
+    def add(key: str, image: Image.Image):
+        png = out / f"{len(entries):03d}.png"
+        image.save(png, "PNG")
+        entries.append((key, png, *image.size))
+
+    for key, name in ICONS.items():
+        match = re.search(rf"export const {name} = (\"(?:[^\"\\]|\\.)*\"|'[^']*')", source)
+        if not match:
+            raise SystemExit(f"icons.ts has no {name}")
+        literal = match.group(1)
+        svg = json.loads(literal) if literal[0] == '"' else literal[1:-1]
+        svg = re.sub(r' style="[^"]*"', "", svg).replace("currentColor", "#ffffff")
+        path = out / "icon.svg"
+        path.write_text(svg, encoding="utf-8")
+        png = out / "icon.png"
+        subprocess.run(["rsvg-convert", "-w", str(ICON_SIZE), "-h", str(ICON_SIZE), "-o", str(png), str(path)], check=True)
+        with Image.open(png) as img:
+            icon = whiten(img.convert("RGBA"))
+        add(f"icons/{key}", icon)
+        if key == "target":
+            add("icons/target-left", ImageOps.mirror(icon))
+        # Teams 2 and 3 have the shapes of teams 1 and 4, turned.
+        if key == "team/triangle":
+            add("icons/team/triangle-down", icon.rotate(180))
+        if key == "team/square":
+            big = Image.new("L", (ICON_SIZE * 8, ICON_SIZE * 8), 0)
+            m, r = ICON_SIZE * 4, ICON_SIZE * 4 * 0.98
+            ImageDraw.Draw(big).polygon([(m, m - r), (m + r, m), (m, m + r), (m - r, m)], fill=255)
+            add("icons/team/diamond", from_alpha(big.resize((ICON_SIZE, ICON_SIZE), Image.Resampling.LANCZOS)))
+
+    # Quarter circles, for smooth rounded rectangles.
+    for radius in CORNER_RADII:
+        big = Image.new("L", (radius * 8, radius * 8), 0)
+        ImageDraw.Draw(big).ellipse([0, 0, radius * 16 - 1, radius * 16 - 1], fill=255)
+        top_left = from_alpha(big.resize((radius, radius), Image.Resampling.BOX))
+        add(f"corner/{radius}/0", top_left)
+        add(f"corner/{radius}/1", ImageOps.mirror(top_left))
+        add(f"corner/{radius}/2", ImageOps.flip(top_left))
+        add(f"corner/{radius}/3", ImageOps.flip(ImageOps.mirror(top_left)))
+    return entries
+
+
+def from_alpha(alpha: Image.Image) -> Image.Image:
+    image = Image.new("RGBA", alpha.size, (255, 255, 255, 0))
+    image.putalpha(alpha)
+    return image
+
+
+def whiten(image: Image.Image) -> Image.Image:
+    """Transparent pixels must be white too, or scaling darkens the edges."""
+    return from_alpha(image.getchannel("A"))
+
+
+def build_fonts(tmp: Path):
+    from fontTools.ttLib import TTFont
+    from fontTools.varLib import instancer
+
+    codepoints = sorted({c for first, last in FONT_RANGES for c in range(first, last + 1)})
+    whitelist = tmp / "codepoints.txt"
+    whitelist.write_text("\n".join(hex(c) for c in codepoints), encoding="utf-8")
+    metrics = {}
+    for name, weight in FONT_WEIGHTS.items():
+        font = TTFont(PUBLIC / "fonts" / "roboto-android.woff2")
+        available = font.getBestCmap()
+        instancer.instantiateVariableFont(font, {"wght": weight}, inplace=True)
+        font.flavor = None
+        ttf = tmp / f"{name}.ttf"
+        font.save(ttf)
+        metrics[name] = [c for c in codepoints if c in available]
+        for pixels in FONT_PIXELS:
+            run(["mkbcfnt", "-s", f"{pixels * 72 / 96:g}", "-w", str(whitelist),
+                 "-o", str(ROMFS / "gfx" / f"{name}-{pixels}.bcfnt"), str(ttf)])
+    print(f"Converted {len(metrics)} font weights with {len(metrics['regular'])} characters")
 
 
 def build_graphics(tmp: Path):
     gfx_dir = ROMFS / "gfx"
     gfx_dir.mkdir(parents=True, exist_ok=True)
     manifest = {}
+    packs = []
 
     # 1. Item cards (64x64 RGBA, max 196 per 1024x1024 atlas)
     items_root = PUBLIC / "images" / "items"
     card_entries = []
+    jobs = []
     for webp in sorted(items_root.rglob("*.webp")):
         rel = webp.relative_to(PUBLIC / "images").with_suffix("")
         key = rel.as_posix()  # e.g. "items/weapons/wooden-sword"
         png = tmp / "cards" / f"{len(card_entries):04d}.png"
-        convert_image(webp, png, (64, 64), "RGBA", keep_aspect=True)
+        jobs.append(((webp, png, (64, 64), "RGBA"), {"keep_aspect": True}))
         card_entries.append((key, png, 64, 64))
+    convert_all(jobs)
 
     chunk_size = 192
     for chunk_idx in range(0, len(card_entries), chunk_size):
         chunk = card_entries[chunk_idx:chunk_idx + chunk_size]
         sheet_name = f"cards_{chunk_idx // chunk_size}"
-        pack_atlas(chunk, gfx_dir / f"{sheet_name}.t3x", "rgba8888", tmp, sheet_name, manifest)
+        packs.append(pack_atlas(chunk, gfx_dir / f"{sheet_name}.t3x", "rgba8888", tmp, sheet_name, manifest, border="edge"))
 
     # 2. Guardians (large 160x160, medium 64x52, small 25x20)
     guardian_entries = []
@@ -85,10 +198,10 @@ def build_graphics(tmp: Path):
             png = tmp / "guardians" / f"{sub}_{webp.stem}.png"
             convert_image(webp, png, sz, "RGBA", keep_aspect=True)
             guardian_entries.append((key, png, sz[0], sz[1]))
-    pack_atlas(guardian_entries, gfx_dir / "guardians.t3x", "rgba8888", tmp, "guardians", manifest)
+    packs.append(pack_atlas(guardian_entries, gfx_dir / "guardians.t3x", "rgba8888", tmp, "guardians", manifest))
 
     # 3. UI (curses, elements, logo, icon)
-    ui_entries = []
+    ui_entries = build_icons(tmp)
     for sub, sz in [("small", (24, 24)), ("medium", (48, 48))]:
         cdir = PUBLIC / "images" / "curses" / sub
         for webp in sorted(cdir.glob("*.webp")):
@@ -113,16 +226,21 @@ def build_graphics(tmp: Path):
     convert_image(icon_src, icon_png, (48, 48), "RGBA", keep_aspect=True)
     ui_entries.append(("icon", icon_png, 48, 48))
 
-    pack_atlas(ui_entries, gfx_dir / "ui.t3x", "rgba8888", tmp, "ui", manifest)
+    packs.append(pack_atlas(ui_entries, gfx_dir / "ui.t3x", "rgba8888", tmp, "ui", manifest))
 
-    # 4. Screen backdrops (400x240 RGB565)
+    # 4. Screen backdrops (400x240 RGB888, cropped instead of stretched)
     screen_entries = []
     for webp in sorted((PUBLIC / "images" / "screens").glob("*.webp")):
         key = f"screens/{webp.stem}"
         png = tmp / "screens" / f"{webp.stem}.png"
-        convert_image(webp, png, (400, 240), "RGB", keep_aspect=False)
+        png.parent.mkdir(parents=True, exist_ok=True)
+        with Image.open(webp) as img:
+            ImageOps.fit(img.convert("RGB"), (400, 240), Image.Resampling.LANCZOS).save(png, "PNG")
         screen_entries.append((key, png, 400, 240))
-    pack_atlas(screen_entries, gfx_dir / "screens.t3x", "rgb565", tmp, "screens", manifest)
+    packs.append(pack_atlas(screen_entries, gfx_dir / "screens.t3x", "rgb888", tmp, "screens", manifest))
+
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(run, packs))
 
     manifest_path = gfx_dir / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
@@ -191,11 +309,20 @@ def main():
         print(f"Error: {PUBLIC} does not exist. Clone Dogfield into vendor/Dogfield first.", file=sys.stderr)
         sys.exit(1)
     ROMFS.mkdir(parents=True, exist_ok=True)
+    steps = {
+        "graphics": build_graphics,
+        "fonts": build_fonts,
+        "audio": lambda _: build_audio(),
+        "texts": lambda _: copy_i18n_and_certs(),
+        "meta": lambda _: build_meta(),
+    }
+    names = sys.argv[1:] or list(steps)
+    if unknown := [name for name in names if name not in steps]:
+        raise SystemExit(f"Unknown step {unknown[0]}; there are {', '.join(steps)}")
+    (ROMFS / "gfx").mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmpdir:
-        build_graphics(Path(tmpdir))
-    build_audio()
-    copy_i18n_and_certs()
-    build_meta()
+        for name in names:
+            steps[name](Path(tmpdir))
 
 
 if __name__ == "__main__":

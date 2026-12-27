@@ -40,11 +40,6 @@ public:
         float rotYDeg, float rotXDeg, float rotZDeg,
         uint32_t tintABGR = 0xFFFFFFFF);
 
-    // Helper to draw a C2D_Image with exact pixel size and stereo offset
-    void drawSprite(C2D_Image img, float x, float y, float w, float h, float depthZ = 0.0f, uint32_t tint = 0xFFFFFFFF) const;
-    void drawRect(float x, float y, float w, float h, uint32_t color, float depthZ = 0.0f) const;
-    void drawRectOutline(float x, float y, float w, float h, uint32_t fill, uint32_t border, float thickness = 1.5f, float depthZ = 0.0f) const;
-
 private:
     C3D_RenderTarget* topLeft_ = nullptr;
     C3D_RenderTarget* topRight_ = nullptr;

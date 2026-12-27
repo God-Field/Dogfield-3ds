@@ -9,7 +9,7 @@ bool StereoRenderer::init() {
     gfxInitDefault();
     gfxSet3D(true);
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
-    C2D_Init(C2D_DEFAULT_MAX_OBJECTS);
+    C2D_Init(16384); // a frame has the top screen twice, and every letter is an object
     C2D_Prepare();
 
     topLeft_  = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
@@ -63,7 +63,7 @@ bool StereoRenderer::beginTopEye(int eye) {
     currentEye_ = eye;
     inTop_ = true;
     C3D_RenderTarget* tgt = (eye == 0) ? topLeft_ : topRight_;
-    C2D_TargetClear(tgt, C2D_Color32(16, 20, 28, 255));
+    C2D_TargetClear(tgt, C2D_Color32(0x55, 0xBB, 0x99, 255));
     C2D_SceneBegin(tgt);
     return true;
 }
@@ -71,7 +71,7 @@ bool StereoRenderer::beginTopEye(int eye) {
 void StereoRenderer::beginBottom() {
     inTop_ = false;
     currentEye_ = 0;
-    C2D_TargetClear(bottom_, C2D_Color32(22, 26, 36, 255));
+    C2D_TargetClear(bottom_, C2D_Color32(0x55, 0xBB, 0x99, 255));
     C2D_SceneBegin(bottom_);
 }
 
@@ -80,31 +80,6 @@ float StereoRenderer::parallaxX(float depthZ) const {
     float eyeSign = (currentEye_ == 0) ? -1.0f : 1.0f;
     // Positive depthZ pops out toward the viewer; negative recedes
     return eyeSign * slider_ * depthScale_ * depthZ * 4.5f;
-}
-
-void StereoRenderer::drawSprite(C2D_Image img, float x, float y, float w, float h, float depthZ, uint32_t tint) const {
-    if (!img.tex || !img.subtex || img.subtex->width == 0 || img.subtex->height == 0) return;
-    float sx = w / static_cast<float>(img.subtex->width);
-    float sy = h / static_cast<float>(img.subtex->height);
-    if (tint == 0xFFFFFFFF) {
-        C2D_DrawImageAt(img, x + parallaxX(depthZ), y, 0.5f, nullptr, sx, sy);
-    } else {
-        C2D_ImageTint c2dTint;
-        C2D_PlainImageTint(&c2dTint, tint, 0.5f);
-        C2D_DrawImageAt(img, x + parallaxX(depthZ), y, 0.5f, &c2dTint, sx, sy);
-    }
-}
-
-void StereoRenderer::drawRect(float x, float y, float w, float h, uint32_t color, float depthZ) const {
-    C2D_DrawRectSolid(x + parallaxX(depthZ), y, 0.5f, w, h, color);
-}
-
-void StereoRenderer::drawRectOutline(float x, float y, float w, float h, uint32_t fill, uint32_t border, float thickness, float depthZ) const {
-    float px = x + parallaxX(depthZ);
-    C2D_DrawRectSolid(px, y, 0.5f, w, h, border);
-    if (w > 2 * thickness && h > 2 * thickness) {
-        C2D_DrawRectSolid(px + thickness, y + thickness, 0.5f, w - 2 * thickness, h - 2 * thickness, fill);
-    }
 }
 
 void StereoRenderer::draw3DImage(
@@ -128,6 +103,8 @@ void StereoRenderer::draw3DImage(
     C3D_TexEnvInit(env);
     C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
     C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
+    // citro2d leaves its tint in the other stages. C2D_Prepare below sets them again.
+    for (int stage = 1; stage < 6; ++stage) C3D_TexEnvInit(C3D_GetTexEnv(stage));
 
     float iod = 0.0f;
     if (inTop_ && slider_ > 0.001f) {
@@ -163,20 +140,22 @@ void StereoRenderer::draw3DImage(
     float b = ((tintABGR >> 16) & 0xFF) / 255.0f;
     float a = ((tintABGR >> 24) & 0xFF) / 255.0f;
 
-    float u0 = img.subtex->left;
-    float u1 = img.subtex->right;
-    float v0 = img.subtex->top;
-    float v1 = img.subtex->bottom;
+    // The atlas may hold a picture turned by 90 degrees; these helpers know.
+    float tl[2], tr[2], bl[2], br[2];
+    Tex3DS_SubTextureTopLeft(img.subtex, &tl[0], &tl[1]);
+    Tex3DS_SubTextureTopRight(img.subtex, &tr[0], &tr[1]);
+    Tex3DS_SubTextureBottomLeft(img.subtex, &bl[0], &bl[1]);
+    Tex3DS_SubTextureBottomRight(img.subtex, &br[0], &br[1]);
 
     size_t base = vboUsed_;
     vboUsed_ += 6;
     Card3DVertex* v = &vbo_[base];
-    v[0] = {-1.0f,  1.0f, 0.0f, u0, v0, r, g, b, a};
-    v[1] = {-1.0f, -1.0f, 0.0f, u0, v1, r, g, b, a};
-    v[2] = { 1.0f, -1.0f, 0.0f, u1, v1, r, g, b, a};
-    v[3] = {-1.0f,  1.0f, 0.0f, u0, v0, r, g, b, a};
-    v[4] = { 1.0f, -1.0f, 0.0f, u1, v1, r, g, b, a};
-    v[5] = { 1.0f,  1.0f, 0.0f, u1, v0, r, g, b, a};
+    v[0] = {-1.0f,  1.0f, 0.0f, tl[0], tl[1], r, g, b, a};
+    v[1] = {-1.0f, -1.0f, 0.0f, bl[0], bl[1], r, g, b, a};
+    v[2] = { 1.0f, -1.0f, 0.0f, br[0], br[1], r, g, b, a};
+    v[3] = {-1.0f,  1.0f, 0.0f, tl[0], tl[1], r, g, b, a};
+    v[4] = { 1.0f, -1.0f, 0.0f, br[0], br[1], r, g, b, a};
+    v[5] = { 1.0f,  1.0f, 0.0f, tr[0], tr[1], r, g, b, a};
 
     C3D_BufInfo bufInfo;
     BufInfo_Init(&bufInfo);

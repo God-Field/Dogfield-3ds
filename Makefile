@@ -29,6 +29,7 @@ SRCS := \
 	src/main.cpp \
 	src/game/catalog.cpp \
 	src/game/i18n.cpp \
+	src/game/card_summary.cpp \
 	src/game/decode.cpp \
 	src/game/rules_engine.cpp \
 	src/game/battle_director.cpp \
@@ -39,14 +40,22 @@ SRCS := \
 	src/net/net_manager.cpp \
 	src/audio/audio_manager.cpp \
 	src/gfx/assets.cpp \
+	src/gfx/painter.cpp \
 	src/gfx/stereo_renderer.cpp \
 	src/ui/input.cpp \
 	src/ui/app.cpp \
+	src/ui/theme.cpp \
+	src/ui/widgets.cpp \
 	src/ui/screen_home_menu.cpp \
-	src/ui/screen_room_battle.cpp
+	src/ui/screen_bible.cpp \
+	src/ui/screen_settings.cpp \
+	src/ui/screen_lobby.cpp \
+	src/ui/screen_battle_top.cpp \
+	src/ui/screen_battle_bottom.cpp
 
 OBJS := $(patsubst src/%.cpp,$(BUILD)/obj/%.o,$(SRCS))
 SHBIN_O := $(BUILD)/card3d_shbin.o
+
 
 .PHONY: all 3dsx cia assets test clean
 
@@ -65,6 +74,7 @@ test:
 		tests/test_core.cpp \
 		src/game/catalog.cpp \
 		src/game/i18n.cpp \
+		src/game/card_summary.cpp \
 		src/game/decode.cpp \
 		src/game/rules_engine.cpp \
 		src/game/battle_director.cpp \
@@ -84,7 +94,7 @@ $(SHBIN_O): $(BUILD)/card3d_shbin.s
 
 $(BUILD)/obj/%.o: src/%.cpp $(BUILD)/card3d_shbin.h
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -c $< -o $@
+	$(CXX) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
 $(BUILD)/$(TARGET).elf: $(OBJS) $(SHBIN_O)
 	$(LD) $(LDFLAGS) $^ $(LIBS) -o $@
@@ -92,7 +102,7 @@ $(BUILD)/$(TARGET).elf: $(OBJS) $(SHBIN_O)
 $(BUILD)/$(TARGET).smdh: meta/icon.png
 	$(SMDHTOOL) --create "God Field" "God Field / Dogfield 3DS Client" "God-Field" $< $@
 
-$(BUILD)/$(TARGET).3dsx: $(BUILD)/$(TARGET).elf $(BUILD)/$(TARGET).smdh
+$(BUILD)/$(TARGET).3dsx: $(BUILD)/$(TARGET).elf $(BUILD)/$(TARGET).smdh $(shell find romfs -type f)
 	$(3DSXTOOL) $< $@ --romfs=romfs --smdh=$(BUILD)/$(TARGET).smdh
 
 $(BUILD)/banner.bnr: meta/banner.png meta/banner.wav
@@ -103,3 +113,6 @@ $(BUILD)/$(TARGET).cia: $(BUILD)/$(TARGET).elf $(BUILD)/$(TARGET).smdh $(BUILD)/
 
 clean:
 	rm -rf $(BUILD)
+
+# A changed header rebuilds what includes it.
+-include $(OBJS:.o=.d)

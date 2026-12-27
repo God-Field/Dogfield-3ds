@@ -4,21 +4,31 @@
 
 namespace gf {
 
+static FontFace makeFace(C2D_Font font, float em) {
+    FontFace face;
+    face.font = font;
+    face.em = em;
+    const TGLP_s* glyphs = C2D_FontGetInfo(font)->tglp;
+    face.cell = glyphs->cellHeight;
+    face.baseline = glyphs->baselinePos;
+    return face;
+}
+
 bool Assets::init() {
     textBuf_ = C2D_TextBufNew(4096);
 
     u8 region = CFG_REGION_USA;
     CFGU_SecureInfoGetRegion(&region);
-    CFG_Region cfgRegion = CFG_REGION_USA;
-    switch (region) {
-        case CFG_REGION_JPN: cfgRegion = CFG_REGION_JPN; break;
-        case CFG_REGION_EUR: cfgRegion = CFG_REGION_EUR; break;
-        case CFG_REGION_KOR: cfgRegion = CFG_REGION_KOR; break;
-        case CFG_REGION_CHN: cfgRegion = CFG_REGION_CHN; break;
-        case CFG_REGION_TWN: cfgRegion = CFG_REGION_TWN; break;
-        default: cfgRegion = CFG_REGION_USA; break;
+    ownRegion_ = systemRegion_ = static_cast<CFG_Region>(region);
+    system_ = makeFace(C2D_FontLoadSystem(ownRegion_), 24.0f);
+
+    static const char* fontNames[2][2] = {{"regular-12", "regular-24"}, {"bold-12", "bold-24"}};
+    for (int bold = 0; bold < 2; ++bold) {
+        for (int large = 0; large < 2; ++large) {
+            const std::string path = std::string("romfs:/gfx/") + fontNames[bold][large] + ".bcfnt";
+            if (C2D_Font font = C2D_FontLoad(path.c_str())) roboto_[bold][large] = makeFace(font, large ? 24.0f : 12.0f);
+        }
     }
-    font_ = C2D_FontLoadSystem(cfgRegion);
 
     static const char* sheetNames[] = {"cards_0", "cards_1", "guardians", "ui", "screens"};
     for (const char* name : sheetNames) {
@@ -53,10 +63,14 @@ void Assets::shutdown() {
     }
     sheets_.clear();
     manifest_.clear();
-    if (font_) {
-        C2D_FontFree(font_);
-        font_ = nullptr;
+    for (auto& weight : roboto_) {
+        for (auto& face : weight) {
+            if (face.font) C2D_FontFree(face.font);
+            face.font = nullptr;
+        }
     }
+    if (system_.font) C2D_FontFree(system_.font);
+    system_.font = nullptr;
     if (textBuf_) {
         C2D_TextBufDelete(textBuf_);
         textBuf_ = nullptr;
@@ -65,11 +79,6 @@ void Assets::shutdown() {
 
 bool Assets::hasSprite(const std::string& key) const {
     return manifest_.find(key) != manifest_.end();
-}
-
-const SpriteEntry* Assets::getEntry(const std::string& key) const {
-    auto it = manifest_.find(key);
-    return it != manifest_.end() ? &it->second : nullptr;
 }
 
 C2D_Image Assets::getSprite(const std::string& key) const {
@@ -86,46 +95,77 @@ C2D_Image Assets::getSprite(const std::string& key) const {
     return C2D_SpriteSheetGetImage(sit->second, it->second.index);
 }
 
-void Assets::measureText(const std::string& text, float scale, float& outW, float& outH) const {
-    outW = 0.0f;
-    outH = 0.0f;
-    if (!textBuf_ || text.empty()) return;
-    C2D_TextBufClear(textBuf_);
-    C2D_Text t;
-    C2D_TextFontParse(&t, font_, textBuf_, text.c_str());
-    C2D_TextGetDimensions(&t, scale, scale, &outW, &outH);
+void Assets::setLanguage(const std::string& language) {
+    CFG_Region region = language == "ko" ? CFG_REGION_KOR
+        : language == "zh-hans" ? CFG_REGION_CHN
+        : language == "zh-hant" ? CFG_REGION_TWN
+        : language == "ja" ? CFG_REGION_JPN : ownRegion_;
+    if (region == systemRegion_) return;
+    // Not every console has the fonts of the other regions.
+    C2D_Font font = C2D_FontLoadSystem(region);
+    if (!font) return;
+    if (system_.font) C2D_FontFree(system_.font);
+    system_ = makeFace(font, 24.0f);
+    systemRegion_ = region;
+    widths_.clear();
 }
 
-void Assets::drawText(const std::string& text, float x, float y, float z, float scale, uint32_t color, uint32_t flags) const {
-    if (!textBuf_ || text.empty()) return;
-    C2D_TextBufClear(textBuf_);
-    C2D_Text t;
-    C2D_TextFontParse(&t, font_, textBuf_, text.c_str());
-    C2D_TextOptimize(&t);
-    C2D_DrawText(&t, C2D_WithColor | flags, x, y, z, scale, scale, color);
+bool Assets::isCovered(const std::string& text) const {
+    const C2D_Font font = roboto_[0][0].font;
+    if (!font) return false;
+    auto known = covered_.find(text);
+    if (known != covered_.end()) return known->second;
+    bool covered = true;
+    const int missing = C2D_FontGetInfo(font)->alterCharIndex;
+    const uint8_t* at = reinterpret_cast<const uint8_t*>(text.c_str());
+    while (*at && covered) {
+        uint32_t code = 0;
+        const ssize_t units = decode_utf8(&code, at);
+        if (units <= 0) break;
+        at += units;
+        covered = code == '\n' || C2D_FontGlyphIndexFromCodePoint(font, code) != missing;
+    }
+    if (covered_.size() > 1024) covered_.clear();
+    covered_[text] = covered;
+    return covered;
 }
 
-void Assets::drawTextShadow(const std::string& text, float x, float y, float z, float scale, uint32_t color, uint32_t flags) const {
-    if (!textBuf_ || text.empty()) return;
-    C2D_TextBufClear(textBuf_);
-    C2D_Text t;
-    C2D_TextFontParse(&t, font_, textBuf_, text.c_str());
-    C2D_TextOptimize(&t);
-    C2D_DrawText(&t, C2D_WithColor | flags, x + 1.0f, y + 1.0f, z, scale, scale, C2D_Color32(0, 0, 0, 180));
-    C2D_DrawText(&t, C2D_WithColor | flags, x, y, z, scale, scale, color);
+const FontFace& Assets::faceFor(const std::string& text, float size, bool bold) const {
+    if (!isCovered(text)) return system_;
+    return roboto_[bold][size > 15.0f];
 }
 
-void Assets::drawTextFitted(const std::string& text, float x, float y, float z, float maxW, float baseScale, uint32_t color, bool centered) const {
-    if (!textBuf_ || text.empty()) return;
+// citro2d scales every font to lines of 30 pixels.
+static float scaleOf(const FontFace& face, float size) { return size / face.em * face.cell / 30.0f; }
+
+float Assets::textWidth(const std::string& text, float size, bool bold) const {
+    if (text.empty()) return 0.0f;
+    const FontFace& face = faceFor(text, size, bold);
+    std::string key = text;
+    key += static_cast<char>(1 + bold + 2 * (size > 15.0f));
+    auto known = widths_.find(key);
+    if (known != widths_.end()) return known->second * size;
     C2D_TextBufClear(textBuf_);
-    C2D_Text t;
-    C2D_TextFontParse(&t, font_, textBuf_, text.c_str());
-    C2D_TextOptimize(&t);
-    float w = 0, h = 0;
-    C2D_TextGetDimensions(&t, baseScale, baseScale, &w, &h);
-    float s = (w > maxW && w > 0.0f) ? (baseScale * (maxW / w)) : baseScale;
-    uint32_t flags = C2D_WithColor | (centered ? C2D_AlignCenter : 0);
-    C2D_DrawText(&t, flags, x, y, z, s, s, color);
+    C2D_Text line;
+    C2D_TextFontParse(&line, face.font, textBuf_, text.c_str());
+    float width = 0.0f, height = 0.0f;
+    C2D_TextGetDimensions(&line, scaleOf(face, 1.0f), 1.0f, &width, &height);
+    if (widths_.size() > 2048) widths_.clear();
+    widths_[key] = width;
+    return width * size;
+}
+
+void Assets::drawLine(const std::string& text, float x, float y, float size, bool bold, uint32_t color) const {
+    if (text.empty()) return;
+    const FontFace& face = faceFor(text, size, bold);
+    C2D_TextBufClear(textBuf_);
+    C2D_Text line;
+    C2D_TextFontParse(&line, face.font, textBuf_, text.c_str());
+    C2D_TextOptimize(&line);
+    const float scale = scaleOf(face, size), top = y + size * 0.355f - face.baseline * size / face.em;
+    // The system font has no bold letters.
+    if (bold && face.font == system_.font) C2D_DrawText(&line, C2D_WithColor, x + size * 0.04f, top, 0.5f, scale, scale, color);
+    C2D_DrawText(&line, C2D_WithColor, x, top, 0.5f, scale, scale, color);
 }
 
 } // namespace gf
