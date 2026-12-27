@@ -128,7 +128,7 @@ void App::drawNavigation(bool hasBack) {
         else if (page_ == Page::Menu) goHome();
         else if (page_ == Page::Duel) enterMenu();
         else if (page_ == Page::Room) leaveRoom();
-        else if (page_ == Page::Settings) page_ = signedInOnce_ ? Page::Menu : Page::Home;
+        else if (page_ == Page::Settings) signedInOnce_ ? enterMenu() : goHome();
     }
     if (!bibleOpen_ && drawBarButton(236, 2, 80, "reference", i18n_.reference("reference"))) openBible();
 }
@@ -444,6 +444,7 @@ void App::drawSheet(Sheet sheet) {
                 close();
                 if (isAccount) {
                     isBusy_ = true;
+                    net_.stopAllWatches(); // they would sign in again
                     net_.deleteAccountAsync();
                 } else {
                     leaveRoom();

@@ -2,6 +2,7 @@
 #include "dogfield_backend.hpp"
 #include "official_backend.hpp"
 #include "http_client.hpp"
+#include <algorithm>
 
 namespace gf {
 
@@ -13,10 +14,6 @@ NetManager::NetManager(AppConfig& config, AccountStore& accounts)
     LightLock_Init(&queueLock_);
     LightLock_Init(&backendLock_);
     LightEvent_Init(&actionEvent_, RESET_ONESHOT);
-    for (int i = 0; i < 3; ++i) {
-        watches_[i].index = i;
-        watches_[i].owner = this;
-    }
 }
 
 NetManager::~NetManager() {
@@ -33,6 +30,7 @@ void NetManager::init() {
 void NetManager::shutdown() {
     if (!running_.load()) return;
     stopAllWatches();
+    joinStopped(true);
     running_.store(false);
     LightEvent_Signal(&actionEvent_);
     if (actionThread_) {
@@ -46,9 +44,9 @@ void NetManager::rebuildBackend() {
     stopAllWatches();
     LightLock_Lock(&backendLock_);
     if (config_.serverProfile == "official") {
-        backend_ = std::make_unique<OfficialBackend>(config_, accounts_);
+        backend_ = std::make_shared<OfficialBackend>(config_, accounts_);
     } else {
-        backend_ = std::make_unique<DogfieldBackend>(config_.dogfieldUrl, accounts_);
+        backend_ = std::make_shared<DogfieldBackend>(config_.dogfieldUrl, accounts_);
     }
     LightLock_Unlock(&backendLock_);
 }
@@ -118,23 +116,57 @@ uint32_t NetManager::readDocAsync(const std::string& path, uint32_t tag) {
 void NetManager::startWatch(int slot, const std::string& path) {
     if (slot < 0 || slot >= 3) return;
     stopWatch(slot);
-    watches_[slot].path = path;
-    watches_[slot].stopFlag.store(false);
-    watches_[slot].thread = threadCreate(watchThreadEntry, &watches_[slot], NET_THREAD_STACK, 0x30, -1, false);
+    if (!backend_) return;
+    auto watch = std::make_unique<Watch>();
+    watch->index = slot;
+    watch->path = path;
+    watch->owner = this;
+    watch->backend = backend_;
+    watch->thread = threadCreate(watchThreadEntry, watch.get(), NET_THREAD_STACK, 0x30, -1, false);
+    if (!watch->thread) {
+        // No memory for another stack until the old watches are gone.
+        joinStopped(true);
+        watch->thread = threadCreate(watchThreadEntry, watch.get(), NET_THREAD_STACK, 0x30, -1, false);
+    }
+    watches_[slot] = std::move(watch);
 }
 
+/** Waiting for the thread here would freeze the screens for up to a second. */
 void NetManager::stopWatch(int slot) {
     if (slot < 0 || slot >= 3) return;
-    watches_[slot].stopFlag.store(true);
-    if (watches_[slot].thread) {
-        threadJoin(watches_[slot].thread, U64_MAX);
-        threadFree(watches_[slot].thread);
-        watches_[slot].thread = nullptr;
-    }
+    joinStopped(false);
+    if (!watches_[slot]) return;
+    LightLock_Lock(&queueLock_);
+    watches_[slot]->stopFlag.store(true);
+    // What it already reported belongs to the place that the player leaves.
+    eventQueue_.erase(std::remove_if(eventQueue_.begin(), eventQueue_.end(), [slot](const NetEvent& ev) { return ev.watchSlot == slot; }), eventQueue_.end());
+    LightLock_Unlock(&queueLock_);
+    if (watches_[slot]->thread) stoppedWatches_.push_back(std::move(watches_[slot]));
+    watches_[slot].reset();
 }
 
 void NetManager::stopAllWatches() {
     for (int i = 0; i < 3; ++i) stopWatch(i);
+}
+
+void NetManager::restartWatches() {
+    for (int i = 0; i < 3; ++i) if (watches_[i]) startWatch(i, std::string(watches_[i]->path));
+}
+
+void NetManager::joinStopped(bool isWaiting) {
+    std::erase_if(stoppedWatches_, [isWaiting](const std::unique_ptr<Watch>& watch) {
+        if (!isWaiting && !watch->isDone.load()) return false;
+        threadJoin(watch->thread, U64_MAX);
+        threadFree(watch->thread);
+        return true;
+    });
+}
+
+std::shared_ptr<ServerBackend> NetManager::currentBackend() {
+    LightLock_Lock(&backendLock_);
+    auto backend = backend_;
+    LightLock_Unlock(&backendLock_);
+    return backend;
 }
 
 void NetManager::actionThreadEntry(void* arg) {
@@ -159,8 +191,7 @@ void NetManager::actionThreadEntry(void* arg) {
         ev.tag = task.tag;
         ev.actionOrPath = task.actionOrPath;
 
-        LightLock_Lock(&self->backendLock_);
-        ServerBackend* b = self->backend_.get();
+        const auto b = self->currentBackend();
         if (!b) {
             ev.ok = false;
             ev.error = "No backend";
@@ -177,38 +208,32 @@ void NetManager::actionThreadEntry(void* arg) {
             ev.type = NetEventType::DocResult;
             ev.ok = b->readDoc(task.actionOrPath, ev.data, ev.status, ev.error);
         }
-        LightLock_Unlock(&self->backendLock_);
 
         self->pushEvent(std::move(ev));
     }
 }
 
 void NetManager::watchThreadEntry(void* arg) {
-    auto* ws = static_cast<WatchSlot*>(arg);
-    NetManager* mgr = ws->owner;
-    ServerBackend* b = mgr->backend_.get();
-    if (!b) return;
-
-    b->watchDoc(
-        ws->path,
-        &ws->stopFlag,
-        [mgr, ws](const nlohmann::json& doc) {
-            NetEvent ev;
-            ev.type = NetEventType::WatchSnapshot;
-            ev.watchSlot = ws->index;
-            ev.actionOrPath = ws->path;
-            ev.ok = true;
-            ev.data = doc;
-            mgr->pushEvent(std::move(ev));
-        },
-        [mgr, ws]() {
-            NetEvent ev;
-            ev.type = NetEventType::WatchReconnected;
-            ev.watchSlot = ws->index;
-            ev.actionOrPath = ws->path;
-            ev.ok = true;
-            mgr->pushEvent(std::move(ev));
-        });
+    auto* watch = static_cast<Watch*>(arg);
+    // Under the lock, so that nothing arrives any more once the watch was told to stop.
+    const auto report = [watch](NetEventType type, const nlohmann::json& doc) {
+        NetEvent ev;
+        ev.type = type;
+        ev.watchSlot = watch->index;
+        ev.actionOrPath = watch->path;
+        ev.ok = true;
+        ev.data = doc;
+        NetManager* mgr = watch->owner;
+        LightLock_Lock(&mgr->queueLock_);
+        if (!watch->stopFlag.load()) mgr->eventQueue_.push_back(std::move(ev));
+        LightLock_Unlock(&mgr->queueLock_);
+    };
+    watch->backend->watchDoc(
+        watch->path,
+        &watch->stopFlag,
+        [&](const nlohmann::json& doc) { report(NetEventType::WatchSnapshot, doc); },
+        [&]() { report(NetEventType::WatchReconnected, nullptr); });
+    watch->isDone.store(true);
 }
 
 } // namespace gf

@@ -50,6 +50,8 @@ struct Rules {
 
     static Rules defaults();
     static Rules forMode(const std::string& modeKey);
+    /** With what the mods of a room changed. */
+    Rules with(const nlohmann::json& changes) const;
 };
 
 // Constants matching src/domain/constants.ts
@@ -190,6 +192,7 @@ struct RoomPlayer {
 };
 
 struct RoomState {
+    nlohmann::json rules; // those of the server, null when it does not tell
     std::vector<RoomUser> users;
     bool isLocked = false;
     std::vector<RoomPlayer> entries;

@@ -17,6 +17,40 @@ Rules Rules::forMode(const std::string& modeKey) {
     return r;
 }
 
+Rules Rules::with(const nlohmann::json& changes) const {
+    Rules next = *this;
+    if (!changes.is_object()) return next;
+    const auto read = [&](const char* name, int& value) {
+        const auto it = changes.find(name);
+        if (it != changes.end() && it->is_number_integer()) value = it->get<int>();
+    };
+    read("startingHp", next.startingHp);
+    read("startingMp", next.startingMp);
+    read("startingCp", next.startingCp);
+    read("maxHp", next.maxHp);
+    read("maxMp", next.maxMp);
+    read("maxCp", next.maxCp);
+    read("initialItems", next.initialItems);
+    read("maxItems", next.maxItems);
+    read("minPlayers", next.minPlayers);
+    read("maxPlayers", next.maxPlayers);
+    read("maxTeams", next.maxTeams);
+    read("turnSeconds", next.turnSeconds);
+    read("confusionTurns", next.confusionTurns);
+    read("mpAttackMultiplier", next.mpAttackMultiplier);
+    read("doubleAttackStrikes", next.doubleAttackStrikes);
+    read("counterMultiplier", next.counterMultiplier);
+    read("dyingAttack", next.dyingAttack);
+    read("dyingHitRate", next.dyingHitRate);
+    if (const auto it = changes.find("diseases"); it != changes.end() && it->is_array()) {
+        next.diseases.clear();
+        for (const auto& disease : *it) {
+            if (disease.is_object() && disease.contains("id") && disease["id"].is_string()) next.diseases.push_back({disease["id"].get<std::string>(), disease.value("damage", 0)});
+        }
+    }
+    return next;
+}
+
 static const std::set<std::string> kNonTargetingSundryAbilities = {
     "cutCost", "revive", "attractDanger"
 };

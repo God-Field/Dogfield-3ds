@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include "backend.hpp"
 #include "config.hpp"
@@ -44,7 +45,13 @@ private:
     std::string refreshToken_;
     uint64_t expiresAtMs_ = 0;
 
-    bool ensureToken(std::string& outError, bool forceRefresh = false);
+    // Several watches and the player's actions share the token, from their own threads.
+    mutable std::recursive_mutex lock_;
+    bool isRefreshRefused_ = false;
+
+    std::string validToken(std::string& outError);
+    std::string tokenAfter(const std::string& refused, std::string& outError);
+    bool ensureToken(std::string& outError);
     bool refreshAuth(std::string& outError);
     void applyAuthResponse(const nlohmann::json& body);
     std::vector<std::pair<std::string, std::string>> browserHeaders() const;

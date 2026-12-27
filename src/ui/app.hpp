@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include "audio/audio_manager.hpp"
 #include "game/battle_director.hpp"
@@ -67,6 +68,8 @@ public:
     bool init();
     void update(float dtMs);
     void render();
+    /** After the console slept or was in the HOME Menu, when the connections are dead. */
+    void reconnect() { net_.restartWatches(); }
     bool shouldQuit() const { return quit_; }
 
 private:
@@ -135,6 +138,9 @@ private:
     // Room & Battle state
     std::string roomMode_;
     std::string roomId_;
+    std::unordered_set<uint32_t> roomTags_; // what was asked of the server for this room
+    bool needsReload_ = false; // show the battle as the server knows it, whatever happened here
+    nlohmann::json lastChats_[3];
     bool roomIsPrivate_ = false;
     bool roomJoining_ = false;
     bool roomLeaving_ = false;
@@ -181,6 +187,10 @@ private:
     void loadLanguage(const std::string& langKey);
     void setStatus(const std::string& msg, float durationMs = 3000.0f);
     void processNetEvents();
+    void handleNetEvent(const NetEvent& ev);
+#ifdef GODFIELD_MONKEY
+    void reportMonkey(float dtMs);
+#endif
     void handleRoomSnapshot(const nlohmann::json& doc);
     void handleChatSnapshot(int slot, const nlohmann::json& doc);
 
@@ -189,6 +199,10 @@ private:
     void openRoom(const std::string& mode, const std::string& roomId);
     void leaveRoom();
     void startTraining();
+    void keepAlive(float dtMs);
+    void reloadRoom();
+    void watchTurn();
+    void leaveLostRoom(const std::string& reason);
     void sendRoomAction(const std::string& action, const nlohmann::json& extra = nlohmann::json::object());
 
     void askText(const std::string& hint, const std::string& initial, int maxLength, std::function<void(const std::string&)> done);

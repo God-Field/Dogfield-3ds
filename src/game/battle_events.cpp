@@ -1031,6 +1031,7 @@ void BattleSession::playEvent(const BattleEvent& event) {
         act([this, affected, curses = event.curses] {
             auto has = [&](const char* curse) { return std::find(curses.begin(), curses.end(), curse) != curses.end(); };
             with(affected, [&](Fighter& fighter) { for (const auto& curse : curses) fighter.removeCurse(curse); });
+            if (has("dream")) wakingIds_.insert(affected);
             if (!isSelf(affected)) return;
             if (has("fog")) setFog(false);
             if (!has("dream")) return;

@@ -80,7 +80,6 @@ void App::toggleCard(int slot) {
 
 void App::updateBattle(float) {
     if (input_.pressed(KEY_Y)) return openBible();
-    if (battle_->canKickTimeout() && battle_->isOwnTurn()) return leaveRoom();
     if (input_.pressed(KEY_START)) return leaveBattle();
 
     if (exchangeOpen_) {
@@ -459,7 +458,7 @@ void App::drawExchange() {
     }
     static const int amounts[] = {10, 1, -1, -10};
     static const float tops[] = {30, 62, 127, 159};
-    const Rules rules = Rules::forMode(roomMode_);
+    const Rules rules = Rules::forMode(roomMode_).with(roomState_.rules);
     for (int column = 0; column < 2; ++column) {
         const bool isMp = column == 0;
         for (int i = 0; i < 4; ++i) {

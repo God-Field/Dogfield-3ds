@@ -58,7 +58,11 @@ OBJS := $(patsubst src/%.cpp,$(BUILD)/obj/%.o,$(SRCS))
 SHBIN_O := $(BUILD)/card3d_shbin.o
 
 
-.PHONY: all 3dsx cia assets test clean
+# An app that plays by itself with random buttons and taps, to run in an emulator for a long time.
+monkey:
+	$(MAKE) BUILD=build/monkey DEFINES="$(DEFINES) -DGODFIELD_MONKEY" 3dsx
+
+.PHONY: all 3dsx cia assets test clean monkey
 
 all: 3dsx cia
 

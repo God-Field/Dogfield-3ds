@@ -2,6 +2,7 @@
 // It reads one state per line for every seat, and answers with the command of the seat whose turn it is.
 // The player behind it presses anything that the interface allows, in any order.
 #include <algorithm>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -23,6 +24,13 @@ int main() {
     json texts;
     std::ifstream("romfs/i18n/en.json") >> texts;
     ItemCatalog catalog;
+    // Mods add cards that this client does not know. With GF_CARDS it only knows the first ones, and must still not break.
+    if (const char* known = std::getenv("GF_CARDS")) {
+        const int last = std::atoi(known);
+        json items = json::array();
+        for (int i = 0; i < last; ++i) items.push_back(texts["items"][i]);
+        texts["items"] = items;
+    }
     catalog.loadFromJson(texts["items"]);
     const Rules rules;
     std::vector<Seat> seats;

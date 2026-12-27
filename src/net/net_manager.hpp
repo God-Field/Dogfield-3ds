@@ -4,6 +4,7 @@
 #include <deque>
 #include <memory>
 #include <string>
+#include <vector>
 #include <3ds.h>
 #include "backend.hpp"
 #include "config.hpp"
@@ -52,6 +53,8 @@ public:
     void startWatch(int slot, const std::string& path);
     void stopWatch(int slot);
     void stopAllWatches();
+    /** Connects again, for example after the console slept: the old connections are dead then. */
+    void restartWatches();
 
     bool pollEvent(NetEvent& outEvent);
 
@@ -63,17 +66,18 @@ private:
         nlohmann::json payload;
     };
 
-    struct WatchSlot {
+    struct Watch {
         int index = 0;
         std::string path;
-        std::atomic<bool> stopFlag{true};
+        std::atomic<bool> stopFlag{false}, isDone{false};
         Thread thread = nullptr;
         NetManager* owner = nullptr;
+        std::shared_ptr<ServerBackend> backend;
     };
 
     AppConfig& config_;
     AccountStore& accounts_;
-    std::unique_ptr<ServerBackend> backend_;
+    std::shared_ptr<ServerBackend> backend_; // requests and watches that still run keep the one they started with
 
     LightLock queueLock_{};
     LightLock backendLock_{};
@@ -84,9 +88,12 @@ private:
     std::deque<ActionTask> taskQueue_;
     std::deque<NetEvent> eventQueue_;
     Thread actionThread_ = nullptr;
-    WatchSlot watches_[3];
+    std::unique_ptr<Watch> watches_[3];
+    std::vector<std::unique_ptr<Watch>> stoppedWatches_; // their threads end by themselves
 
     void pushEvent(NetEvent ev);
+    void joinStopped(bool isWaiting);
+    std::shared_ptr<ServerBackend> currentBackend();
     static void actionThreadEntry(void* arg);
     static void watchThreadEntry(void* arg);
 };

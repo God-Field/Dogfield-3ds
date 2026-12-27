@@ -70,8 +70,11 @@ void OfficialBackend::applyAuthResponse(const nlohmann::json& body) {
     if (body.contains("refreshToken") && body["refreshToken"].is_string()) refreshToken_ = body["refreshToken"];
     else if (body.contains("refresh_token") && body["refresh_token"].is_string()) refreshToken_ = body["refresh_token"];
 
-    if (body.contains("localId") && body["localId"].is_string()) uid_ = body["localId"];
-    else if (body.contains("user_id") && body["user_id"].is_string()) uid_ = body["user_id"];
+    std::string uid;
+    if (body.contains("localId") && body["localId"].is_string()) uid = body["localId"];
+    else if (body.contains("user_id") && body["user_id"].is_string()) uid = body["user_id"];
+    // The screens read it without waiting, so it stays untouched when it stays the same.
+    if (!uid.empty() && uid != uid_) uid_ = uid;
 
     uint64_t lifetimeSec = 3600;
     if (body.contains("expiresIn")) {
@@ -101,6 +104,7 @@ bool OfficialBackend::refreshAuth(std::string& outError) {
         url,
         {{"Content-Type", "application/x-www-form-urlencoded"}},
         body);
+    isRefreshRefused_ = resp.error.empty() && resp.statusCode >= 400 && resp.statusCode < 404;
     if (!resp.ok()) {
         outError = resp.error.empty() ? ("Refresh HTTP " + std::to_string(resp.statusCode)) : resp.error;
         return false;
@@ -114,23 +118,29 @@ bool OfficialBackend::refreshAuth(std::string& outError) {
     }
 }
 
-bool OfficialBackend::ensureToken(std::string& outError, bool forceRefresh) {
-    if (idToken_.empty() && !refreshToken_.empty()) {
-        if (refreshAuth(outError)) return true;
-        // Fall through to fresh signUp if refresh token is invalid
-        refreshToken_.clear();
-        uid_.clear();
-    }
+bool OfficialBackend::ensureToken(std::string& outError) {
     if (idToken_.empty()) return signIn(outError);
-    if (forceRefresh || nowMs() + 60000ULL > expiresAtMs_) {
-        return refreshAuth(outError);
-    }
-    return true;
+    return nowMs() + 60000ULL <= expiresAtMs_ || refreshAuth(outError);
+}
+
+std::string OfficialBackend::validToken(std::string& outError) {
+    const std::lock_guard guard(lock_);
+    return ensureToken(outError) ? idToken_ : "";
+}
+
+/** Another thread may have got a new one meanwhile. */
+std::string OfficialBackend::tokenAfter(const std::string& refused, std::string& outError) {
+    const std::lock_guard guard(lock_);
+    return idToken_ != refused || refreshAuth(outError) ? idToken_ : "";
 }
 
 bool OfficialBackend::signIn(std::string& outError) {
-    if (!refreshToken_.empty() && refreshAuth(outError)) {
-        return true;
+    const std::lock_guard guard(lock_);
+    if (!refreshToken_.empty()) {
+        if (refreshAuth(outError)) return true;
+        // Only a refused account is replaced by a new one. Without a connection the player keeps it.
+        if (!isRefreshRefused_) return false;
+        refreshToken_.clear();
     }
     std::string url = std::string(FB_IDENTITY_URL) + "/accounts:signUp?key=" + FB_API_KEY;
     auto hdrs = browserHeaders();
@@ -150,6 +160,7 @@ bool OfficialBackend::signIn(std::string& outError) {
 }
 
 bool OfficialBackend::deleteAccount(std::string& outError) {
+    const std::lock_guard guard(lock_);
     if (!idToken_.empty()) {
         std::string url = std::string(FB_IDENTITY_URL) + "/accounts:delete?key=" + FB_API_KEY;
         auto hdrs = browserHeaders();
@@ -177,7 +188,8 @@ bool OfficialBackend::callFunction(
     long& outStatus,
     std::string& outError)
 {
-    if (!ensureToken(outError)) return false;
+    std::string token = validToken(outError);
+    if (token.empty()) return false;
 
     std::string url = std::string(FB_CLOUD_FUNCTIONS) + "/" + action;
     std::string body = payload.is_null() ? "{}" : payload.dump();
@@ -185,13 +197,16 @@ bool OfficialBackend::callFunction(
     auto doReq = [&]() {
         return HttpClient::request(
             "POST", url,
-            {{"Authorization", "Bearer " + idToken_}, {"Content-Type", "application/json"}},
+            {{"Authorization", "Bearer " + token}, {"Content-Type", "application/json"}},
             body, 20000L);
     };
 
     auto resp = doReq();
-    if (resp.statusCode == 401 && refreshAuth(outError)) {
-        resp = doReq();
+    if (resp.statusCode == 401) {
+        if (const std::string next = tokenAfter(token, outError); !next.empty()) {
+            token = next;
+            resp = doReq();
+        }
     }
     outStatus = resp.statusCode;
     if (!resp.ok()) {
@@ -231,16 +246,20 @@ bool OfficialBackend::readDoc(
     long& outStatus,
     std::string& outError)
 {
-    if (!ensureToken(outError)) return false;
+    std::string token = validToken(outError);
+    if (token.empty()) return false;
     std::string url = firestoreDocUrl(path);
 
     auto doReq = [&]() {
-        return HttpClient::request("GET", url, {{"Authorization", "Bearer " + idToken_}}, "", 15000L);
+        return HttpClient::request("GET", url, {{"Authorization", "Bearer " + token}}, "", 15000L);
     };
 
     auto resp = doReq();
-    if (resp.statusCode == 401 && refreshAuth(outError)) {
-        resp = doReq();
+    if (resp.statusCode == 401) {
+        if (const std::string next = tokenAfter(token, outError); !next.empty()) {
+            token = next;
+            resp = doReq();
+        }
     }
     outStatus = resp.statusCode;
     if (resp.statusCode == 404) {

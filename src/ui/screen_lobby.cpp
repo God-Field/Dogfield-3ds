@@ -10,13 +10,6 @@ namespace gf {
 using namespace theme;
 
 void App::updateRoom(float dtMs) {
-    if (roomIsPrivate_) {
-        keepAliveTimerMs_ += dtMs;
-        if (keepAliveTimerMs_ >= 200000.0f) {
-            keepAliveTimerMs_ = 0.0f;
-            sendRoomAction("keep-alive");
-        }
-    }
     if (battle_) return updateBattle(dtMs);
 
     if (input_.pressed(KEY_B)) {

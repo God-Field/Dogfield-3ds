@@ -22,7 +22,7 @@ void App::updateSettings() {
     updateFocus(160, 42);
     if (!input_.pressed(KEY_B)) return;
     audio_.play("click");
-    page_ = signedInOnce_ ? Page::Menu : Page::Home;
+    signedInOnce_ ? enterMenu() : goHome();
 }
 
 void App::renderTopSettings() {

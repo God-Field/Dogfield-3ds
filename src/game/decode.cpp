@@ -231,6 +231,7 @@ RoomState decodeLobbyState(const nlohmann::json& data) {
         }
     }
     rs.tiebreakGF = jOptInt(data, "tiebreakGF");
+    if (data.is_object() && data.contains("setup") && data["setup"].is_object() && data["setup"].contains("rules")) rs.rules = data["setup"]["rules"];
     if (data.contains("game") && data["game"].is_object()) {
         rs.game = decodeGameState(data["game"]);
     }

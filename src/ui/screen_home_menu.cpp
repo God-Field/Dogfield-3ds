@@ -30,12 +30,17 @@ void App::askName(std::function<void()> then) {
 void App::askServerUrl() {
     askText("Dogfield server URL", config_.dogfieldUrl, 128, [this](const std::string& url) {
         if (url.empty()) return;
+#ifndef GODFIELD_MONKEY
         config_.dogfieldUrl = url;
+#endif
         setServer("dogfield");
     });
 }
 
 void App::setServer(const std::string& profile) {
+#ifdef GODFIELD_MONKEY
+    return; // never play random moves on another server
+#endif
     config_.serverProfile = profile;
     config_.save();
     net_.rebuildBackend();
@@ -60,7 +65,9 @@ void App::submitName() {
 void App::updateHome() {
     if (input_.pressed(KEY_Y)) return openBible();
     if (input_.pressed(KEY_START)) {
+#ifndef GODFIELD_MONKEY
         quit_ = true;
+#endif
         return;
     }
     updateFocus(160, 114);

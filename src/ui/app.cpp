@@ -2,6 +2,9 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#ifdef GODFIELD_MONKEY
+#include <malloc.h>
+#endif
 #include "game/decode.hpp"
 #include "game/rules_engine.hpp"
 
@@ -69,6 +72,9 @@ void App::update(float dtMs) {
     }
 
     input_.update();
+#ifdef GODFIELD_MONKEY
+    reportMonkey(dtMs);
+#endif
     isFocusUsed_ = isKeyPress_ = false;
     if (input_.touchDown) wereKeysLast_ = false;
     else if (input_.down) wereKeysLast_ = true;
@@ -82,7 +88,16 @@ void App::update(float dtMs) {
     processNetEvents();
 
     if (battle_) {
-        battle_->update(dtMs);
+        try {
+            battle_->update(dtMs);
+        } catch (const std::exception& error) {
+            // The server still knows how the battle stands.
+            setStatus(error.what(), 3000.0f);
+            battle_.reset();
+            reloadRoom();
+        }
+    }
+    if (battle_) {
         while (auto snd = battle_->popSound()) {
             audio_.play(*snd);
         }
@@ -91,6 +106,13 @@ void App::update(float dtMs) {
     for (auto& message : floatingMessages_) message.ageMs += dtMs;
     while (!floatingMessages_.empty() && floatingMessages_.front().ageMs > 12000.0f) floatingMessages_.erase(floatingMessages_.begin());
 
+    // Goes on under the Bible and under the sheets.
+    if (page_ == Page::Room) {
+        keepAlive(dtMs);
+        if (battle_) watchTurn();
+    }
+
+    if (sheet_ != Sheet::None && page_ == Page::Room && sheet_ == Sheet::Abandon && (!battle_ || !battle_->canAbandon())) sheet_ = Sheet::None;
     if (sheet_ != Sheet::None) {
         if (input_.pressed(KEY_B)) {
             audio_.play("click");
@@ -117,6 +139,18 @@ void App::update(float dtMs) {
 void App::processNetEvents() {
     NetEvent ev;
     while (net_.pollEvent(ev)) {
+        try {
+            handleNetEvent(ev);
+        } catch (const std::exception& error) {
+            // An answer that is not as expected.
+            isBusy_ = false;
+            setStatus(std::string("Server error: ") + error.what(), 3000.0f);
+        }
+    }
+}
+
+void App::handleNetEvent(const NetEvent& ev) {
+    {
         if (ev.type == NetEventType::SignInResult) {
             isBusy_ = false;
             if (ev.ok) {
@@ -157,8 +191,19 @@ void App::processNetEvents() {
                     duelRating_ = BASE_RATING + ev.data.value("rating", 0);
                     duelGames_ = ev.data.value("gameCount", 0);
                 }
-            } else if (!ev.ok && page_ == Page::Room && ev.actionOrPath != "keep-alive") {
-                setStatus("Server error: " + ev.error, 3000.0f);
+            } else if (roomTags_.erase(ev.tag) && !ev.ok && page_ == Page::Room && !roomLeaving_) {
+                const auto& action = ev.actionOrPath;
+                const bool isRefused = ev.status >= 400 && ev.status < 500;
+                if (action == "join-room" && isRefused) leaveLostRoom(ev.error);
+                else if (action == "kick-user") {
+                    // Somebody else was faster, or it was too early.
+                    if (battle_) battle_->retryTimeoutReport();
+                } else if (action == "keep-alive") reloadRoom();
+                else {
+                    setStatus("Server error: " + ev.error, 3000.0f);
+                    // Whatever went wrong, the server's view of the room is the right one.
+                    if (action != "post-message") reloadRoom();
+                }
             }
         } else if (ev.type == NetEventType::DocResult) {
             if (ev.tag == duelRankTag_ && duelRankTag_ != 0) {
@@ -222,6 +267,9 @@ void App::openRoom(const std::string& mode, const std::string& roomId) {
     roomJoining_ = false;
     roomLeaving_ = false;
     roomWasMember_ = false;
+    roomTags_.clear();
+    needsReload_ = false;
+    for (auto& chat : lastChats_) chat = nullptr;
     keepAliveTimerMs_ = 0.0f;
     roomState_ = RoomState{};
     battle_.reset();
@@ -267,17 +315,45 @@ void App::sendRoomAction(const std::string& action, const nlohmann::json& extra)
     nlohmann::json payload = extra.is_object() ? extra : nlohmann::json::object();
     payload["mode"] = roomMode_;
     payload["roomId"] = roomId_;
-    net_.callFunctionAsync(action, payload);
+    roomTags_.insert(net_.callFunctionAsync(action, payload));
+}
+
+void App::keepAlive(float dtMs) {
+    if (!roomIsPrivate_) return;
+    keepAliveTimerMs_ += dtMs;
+    if (keepAliveTimerMs_ >= 200000.0f) sendRoomAction("keep-alive");
+}
+
+/** Asks for the room again, and starts the battle over from there. Until then the old one stays on the screens. */
+void App::reloadRoom() {
+    needsReload_ = true;
+    roomJoining_ = false;
+    net_.startWatch(0, "modes/" + roomMode_ + "/rooms/" + roomId_);
+}
+
+void App::leaveLostRoom(const std::string& reason) {
+    setStatus(reason.empty() ? "This room is gone." : "Server error: " + reason, 3500.0f);
+    roomLeaving_ = true; // there is nothing to leave any more
+    leaveRoom();
+}
+
+/** Nobody waits forever: whoever runs out of time loses the place to a bot. */
+void App::watchTurn() {
+    if (battle_->isOutOfTime()) {
+        bibleOpen_ = false;
+        leaveRoom();
+    } else if (battle_->takeTimeoutReport()) sendRoomAction("kick-user");
 }
 
 void App::handleRoomSnapshot(const nlohmann::json& doc) {
     if (doc.empty()) {
         if (roomWasMember_ || roomLeaving_) {
             battle_.reset();
+            sheet_ = Sheet::None;
             net_.stopAllWatches();
             if (roomMode_ == "duel") enterDuel();
             else enterMenu();
-        }
+        } else leaveLostRoom("");
         return;
     }
 
@@ -306,11 +382,18 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
 
     roomJoining_ = false;
     roomWasMember_ = true;
+    const bool isReloading = needsReload_;
+    needsReload_ = false;
 
     if (roomState_.game.has_value()) {
         const GameState& gs = *roomState_.game;
+        // A smaller count is another battle, whose lobby this console did not see.
+        if (isReloading || gs.updateCount < lastGameUpdateCount_) {
+            battle_.reset();
+            exchangeOpen_ = false;
+        }
         if (!battle_) {
-            battle_ = std::make_unique<BattleSession>(catalog_, Rules::forMode(roomMode_), uid, roomMode_ == "duel", roomMode_ != "training");
+            battle_ = std::make_unique<BattleSession>(catalog_, Rules::forMode(roomMode_).with(roomState_.rules), uid, roomMode_ == "duel", roomMode_ != "training");
             lastGameUpdateCount_ = 0;
         }
         if (gs.updateCount != lastGameUpdateCount_) {
@@ -354,6 +437,9 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
 
 void App::handleChatSnapshot(int slot, const nlohmann::json& doc) {
     if (!doc.is_object() || !doc.contains("userId") || !doc.contains("text")) return;
+    // A new connection starts with the message that is already here.
+    if (doc == lastChats_[slot]) return;
+    lastChats_[slot] = doc;
     std::string uid = doc.value("userId", "");
     std::string txt = doc.value("text", "");
     if (uid.empty() || txt.empty()) return;
@@ -437,5 +523,28 @@ void App::openBible() {
     audio_.play("click");
     bibleOpen_ = true;
 }
+
+#ifdef GODFIELD_MONKEY
+/** Notes on the SD card how the test goes: `make monkey` builds an app that plays by itself with random buttons. */
+void App::reportMonkey(float dtMs) {
+    static float sinceReport = 0, sinceProgress = 0;
+    static int battles = 0, finished = 0, lastCount = 0;
+    static bool wasOver = false, hadBattle = false;
+    if (battle_ && !hadBattle) ++battles;
+    if (battle_ && battle_->isOver() && !wasOver) ++finished;
+    hadBattle = battle_ != nullptr;
+    wasOver = battle_ && battle_->isOver();
+    sinceProgress += dtMs;
+    if (!battle_ || wasOver || lastGameUpdateCount_ != lastCount) sinceProgress = 0;
+    lastCount = lastGameUpdateCount_;
+    if ((sinceReport += dtMs) < 5000) return;
+    sinceReport = 0;
+    char text[256];
+    snprintf(text, sizeof(text), "MONKEY t=%.0f page=%d mode=%s battle=%d finished=%d count=%d gf=%d own=%d phase=%d stuckMs=%.0f heap=%u linear=%u status=%s", timeSec_, (int)page_, roomMode_.c_str(),
+        battles, finished, lastGameUpdateCount_, battle_ ? battle_->doomCount() : -1, battle_ ? battle_->isOwnTurn() : -1, battle_ ? (int)battle_->command().phase : -1, sinceProgress,
+        (unsigned)mallinfo().uordblks, (unsigned)linearSpaceFree(), statusBanner_.c_str());
+    std::ofstream("sdmc:/3ds/godfield-3ds/monkey.log", std::ios::app) << text << "\n";
+}
+#endif
 
 } // namespace gf

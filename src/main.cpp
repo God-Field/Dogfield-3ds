@@ -6,6 +6,11 @@
 #include "net/http_client.hpp"
 #include "ui/app.hpp"
 
+static bool hasSlept = false;
+static void onApt(APT_HookType hook, void*) {
+    if (hook == APTHOOK_ONWAKEUP || hook == APTHOOK_ONRESTORE) hasSlept = true;
+}
+
 int main(int argc, char* argv[]) {
     (void)argc;
     (void)argv;
@@ -34,6 +39,8 @@ int main(int argc, char* argv[]) {
         gf::App app(audio, assets, gfx);
         app.init();
 
+        aptHookCookie aptCookie;
+        aptHook(&aptCookie, onApt, nullptr);
         u64 lastTick = osGetTime();
         while (aptMainLoop() && !app.shouldQuit()) {
             u64 now = osGetTime();
@@ -42,9 +49,12 @@ int main(int argc, char* argv[]) {
             if (dtMs > 100.0f) dtMs = 100.0f;
             if (dtMs < 0.0f) dtMs = 16.667f;
 
+            if (hasSlept) app.reconnect();
+            hasSlept = false;
             app.update(dtMs);
             app.render();
         }
+        aptUnhook(&aptCookie);
     }
 
     audio.shutdown();

@@ -8,6 +8,7 @@ namespace gf {
 static constexpr float MS_FAST    = 250.0f;
 static constexpr float MS_SLOW    = 750.0f;
 
+static constexpr float GRACE_MS = 3000, WAKING_GRACE_MS = 9000, REPORT_STEP_MS = 2000;
 static constexpr int DISCARD_MODEL_ID   = 1;
 static constexpr int SACRIFICE_MODEL_ID = 2;
 
@@ -282,6 +283,8 @@ void BattleSession::loadImmediate(const GameState& gs) {
     isPlaying_ = false;
     turnTimerActive_ = false;
     turnKickReady_ = false;
+    reportMs_.reset();
+    wakingIds_.clear();
     stopCommand();
 
     doomCount_ = gs.gf;
@@ -329,6 +332,7 @@ void BattleSession::loadImmediate(const GameState& gs) {
 
 void BattleSession::enqueueSnapshot(const GameState& gs) {
     turnTimerActive_ = false;
+    reportMs_.reset();
     events_.insert(events_.end(), gs.events.begin(), gs.events.end());
     if (isPlaying_) return;
     withdrawCommand();
@@ -358,6 +362,8 @@ void BattleSession::update(float dtMs) {
 
     advanceSteps(dtMs);
 
+    if (reportMs_ && !isOver_) *reportMs_ -= dtMs;
+
     // Update turn timer
     if (turnTimerActive_ && !isOver_) {
         const bool wasAlarming = isTurnAlarming();
@@ -368,6 +374,17 @@ void BattleSession::update(float dtMs) {
             turnKickReady_ = true;
         }
     }
+}
+
+bool BattleSession::takeTimeoutReport() {
+    if (!reportMs_ || *reportMs_ > 0.0f || isOver_) return false;
+    reportMs_.reset();
+    return true;
+}
+
+/** Does nothing if the battle went on meanwhile. */
+void BattleSession::retryTimeoutReport() {
+    if (turnTimerActive_ && !isPlaying_ && !isOwnTurn()) reportMs_ = 2 * GRACE_MS;
 }
 
 void BattleSession::startTurn() {
@@ -389,8 +406,13 @@ void BattleSession::startTurn() {
     turnTimerActive_ = turnTotalMs_ > 0.0f;
     turnKickReady_ = false;
 
+    const bool isWaking = wakingIds_.contains(activeId);
+    wakingIds_.clear();
+    reportMs_.reset();
     if (!s || activeId != s->id) {
         stopCommand();
+        // The players report one after another.
+        if (s && turnTimerActive_) reportMs_ = turnTotalMs_ + (isWaking ? WAKING_GRACE_MS : GRACE_MS) + (isDuel_ ? 0 : s->id - 1) * REPORT_STEP_MS;
         return;
     }
 
@@ -505,9 +527,29 @@ void BattleSession::toggleHandCard(int handIndex) {
                 }
                 command_.chosenIndices.clear();
             } else {
-                hc->isChosen = false;
-                hc->chosenOrder = 0;
-                command_.chosenIndices.erase(it);
+                // What only fitted because of this card goes back too. Cards before it always stay.
+                CommandSelectionContext ctx;
+                ctx.mode = (command_.phase == CommandPhase::Defense) ? CommandMode::Defense : CommandMode::Normal;
+                ctx.hasFlashCurse = self() && self()->hasCurse("flash");
+                if (ctx.mode == CommandMode::Defense && command_.incoming.has_value()) {
+                    ctx.incomingAttack = IncomingAttackContext{command_.incoming->items, command_.incoming->canHurt()};
+                }
+                const size_t position = it - command_.chosenIndices.begin();
+                std::vector<int> kept;
+                std::vector<const ItemDefinition*> models;
+                for (size_t i = 0; i < command_.chosenIndices.size(); ++i) {
+                    const int idx = command_.chosenIndices[i];
+                    HandCard& other = (idx == -1) ? *tradeCard_ : hand_[idx];
+                    ctx.candidateHasSelectionOverlay = other.used;
+                    if (i < position || (i > position && canApplyCommand(models, *other.shown(), ctx))) {
+                        kept.push_back(idx);
+                        models.push_back(other.shown());
+                    } else {
+                        other.isChosen = false;
+                        other.chosenOrder = 0;
+                    }
+                }
+                command_.chosenIndices = kept;
             }
         }
         if (command_.chosenIndices.empty()) command_.exchange.reset();
@@ -543,14 +585,14 @@ void BattleSession::toggleHandCard(int handIndex) {
             } else {
                 command_.exchange.reset();
             }
+            const auto enemies = enemiesOfSelf();
+            bool aimedAtEnemy = false;
+            for (const auto* e : enemies) if (e->id == command_.aimPlayerId) aimedAtEnemy = true;
             if (hc->shown()->isDirectTargetCommand()) {
-                auto enemies = enemiesOfSelf();
-                bool aimedAtEnemy = false;
-                for (const auto* e : enemies) if (e->id == command_.aimPlayerId) aimedAtEnemy = true;
                 if (!aimedAtEnemy && !enemies.empty()) {
                     aimAt(enemies[std::rand() % enemies.size()]->id);
                 }
-            } else {
+            } else if (aimedAtEnemy) {
                 aimAt(0);
             }
         }

@@ -3,6 +3,7 @@
 #include <deque>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 #include "catalog.hpp"
@@ -193,7 +194,11 @@ public:
     /** The last third of a turn. */
     bool isTurnAlarming() const { return turnTotalMs_ > 0.0f && turnRemainingMs_ < turnTotalMs_ / 3.0f; }
     bool isOwnTurn() const { return command_.phase != CommandPhase::None && !isPlaying_; }
-    bool canKickTimeout() const { return turnKickReady_; }
+    /** Whether the player's own turn has run out. */
+    bool isOutOfTime() const { return turnKickReady_ && isOwnTurn(); }
+    /** True once for every turn that somebody else has let run out, which the players tell the server. */
+    bool takeTimeoutReport();
+    void retryTimeoutReport();
 
     std::optional<std::string> popSound();
 
@@ -229,6 +234,8 @@ private:
     float turnTotalMs_ = 60000.0f;
     bool turnTimerActive_ = false;
     bool turnKickReady_ = false;
+    std::optional<float> reportMs_; // until this player reports whoever does not answer
+    std::set<int> wakingIds_; // who just woke from a dream, and needs more time because the hand is still changing
 
     std::deque<BattleEvent> events_; // still to be shown
     std::deque<Step> steps_;        // of the event that is being shown
