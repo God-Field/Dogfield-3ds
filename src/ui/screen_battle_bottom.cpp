@@ -285,8 +285,10 @@ void App::drawActions() {
         }
     } else if (board.attackPanel) {
         const PanelLook look = lookOfAttackPanel(*board.attackPanel, i18n_);
-        paint_.icon("icons/target", right - 2, ACTIONS_TOP - 1, 18, HOT_PINK);
-        if (look.valid) drawPanel(right + 18, ACTIONS_TOP - 1, width - 18, 18, look);
+        if (look.valid) {
+            paint_.icon("icons/target", right - 2, ACTIONS_TOP - 1, 18, HOT_PINK);
+            drawPanel(right + 18, ACTIONS_TOP - 1, width - 18, 18, look);
+        }
     }
     PanelLook look;
     if (isAttack && board.attackPanel) look = lookOfAttackPanel(*board.attackPanel, i18n_);
