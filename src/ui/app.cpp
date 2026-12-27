@@ -193,7 +193,7 @@ void App::processNetEvents() {
 void App::enterMenu() {
     net_.stopAllWatches();
     page_ = Page::Menu;
-    menuFocus_ = 0;
+    isMenuHeld_ = false;
     net_.startWatch(0, "status/user_count");
 }
 

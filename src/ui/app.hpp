@@ -102,6 +102,14 @@ private:
     // Home / Menu / Duel state
     int homeFocus_ = 0;
     int menuFocus_ = 0;
+    // The modes pass by in a ring. Positions count cards and go on past the last one.
+    float menuScroll_ = 0.0f;
+    int menuTarget_ = 0;
+    bool isMenuHeld_ = false;
+    bool isMenuDragged_ = false;
+    float menuHeldX_ = 0.0f;
+    float menuHeldScroll_ = 0.0f;
+    float menuHeldMs_ = 0.0f;
     bool signedInOnce_ = false;
     bool isBusy_ = false;
     std::unordered_map<std::string, int> userCounts_;
@@ -208,6 +216,8 @@ private:
     // Update & Render per screen
     void updateHome();
     void updateMenu();
+    void slideMenu(int step);
+    void dragMenu();
     void updateDuel();
     void updateRoom(float dtMs);
     void updateBattle(float dtMs);

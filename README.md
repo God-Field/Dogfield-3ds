@@ -21,13 +21,13 @@ A native C++20 Nintendo (New) 3DS client for [God-Field/Dogfield](https://github
 
 | Input | Action |
 | --- | --- |
-| **Touchscreen** | Tap buttons, cards and fighters; drag to scroll |
-| **D-Pad** | Move the focus in menus, or the cursor in the hand and the Bible |
+| **Touchscreen** | Tap buttons, cards and fighters; drag to scroll, or to slide to the next mode |
+| **D-Pad / Circle Pad** | Slide to the next mode, move the focus, or the cursor in the hand and the Bible |
 | **A** | Confirm / choose or put back a card |
 | **B** | Back / close a sheet |
 | **X** | Submit the command / start the game (room owner) |
 | **Y** | Open or close the Bible |
-| **L / R** | Aim at the previous or next enemy / change the Bible page |
+| **L / R** | Slide to the next mode / aim at the previous or next enemy / change the Bible page |
 | **ZL / ZR** | Show the hand / the roster and the chat |
 | **SELECT** | Turn 3D depth on or off (outside of rooms) |
 | **START** | Exit (Home) / leave the battle |
