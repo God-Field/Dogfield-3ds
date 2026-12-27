@@ -42,8 +42,6 @@ static std::string answer(BattleSession& session, const nlohmann::json& command)
     const auto sent = session.buildSubmitCommand(alert);
     if (!sent) return "command refused: " + alert;
     std::vector<int> ids = sent->contains("itemIds") ? (*sent)["itemIds"].get<std::vector<int>>() : std::vector<int>{};
-    wanted.erase(std::remove(wanted.begin(), wanted.end(), 0), wanted.end());
-    ids.erase(std::remove(ids.begin(), ids.end(), 0), ids.end());
     return ids == wanted ? "" : "other cards sent";
 }
 

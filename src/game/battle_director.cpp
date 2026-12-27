@@ -209,6 +209,7 @@ void BattleSession::receive(const GameState& gs) {
     bool isNext = (gs.updateCount == updateCount_ + 1) && !gs.events.empty();
     bool isFirst = (updateCount_ == 0);
     updateCount_ = gs.updateCount;
+    doomLimit_ = gs.tiebreakGF;
 
     if (!isNext) {
         loadImmediate(gs);
@@ -283,7 +284,6 @@ void BattleSession::loadImmediate(const GameState& gs) {
     turnKickReady_ = false;
     stopCommand();
 
-    doomLimit_ = gs.tiebreakGF;
     doomCount_ = gs.gf;
     hasStarted_ = true;
     isOver_ = false;
@@ -639,7 +639,7 @@ std::optional<nlohmann::json> BattleSession::buildSubmitCommand(std::string& out
     for (int idx : command_.chosenIndices) {
         const HandCard* c = (idx == -1) ? &(*tradeCard_) : &hand_[idx];
         if (c->shown()) models.push_back(c->shown());
-        if (c->id > 0) itemIds.push_back(c->id);
+        itemIds.push_back(c->id); // 0 for the discard and sacrifice cards, which the server has to know about
     }
     const auto* s = self();
     int mp = s ? s->stats.mp : 0;
@@ -673,7 +673,7 @@ std::optional<nlohmann::json> BattleSession::buildSubmitCommand(std::string& out
     else {
         board_.badges[(int)board_.targetSide()].reset();
         board_.target.reset();
-        settleHand(hasCards ? std::optional<int>(command_.chosenIndices[0] == -1 ? 0 : itemIds[0]) : std::nullopt);
+        settleHand(hasCards ? std::optional<int>(itemIds[0]) : std::nullopt);
         if (!hasCards && (int)hand_.size() < rules_.maxItems) addToHand();
     }
     if (hasCards) arrangeHand();
