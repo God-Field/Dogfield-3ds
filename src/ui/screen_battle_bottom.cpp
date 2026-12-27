@@ -282,6 +282,7 @@ void App::drawHand() {
         const auto phase = battle_->command().phase;
         const bool isChoosing = battle_->isOwnTurn() && (phase == CommandPhase::Attack || phase == CommandPhase::Defense);
         const bool isDisabled = isChoosing && !battle_->canChooseHandCard(isTrade ? -1 : i), isFocused = i == selectedHandCursor_;
+        if (isTrade && exchangeOpen_) continue; // the way back lies there
         if (isTrade) {
             drawHandCard(card, true, DISCARD_LEFT, ACTIONS_TOP, DISCARD_SIZE, 0, isFocused, isDisabled);
             continue;
@@ -358,6 +359,12 @@ void App::drawActions() {
     // Left: the discard card and the possible targets. Right: the sum of the chosen cards, which sends them when it is pressed.
     const bool isAttack = command.phase == CommandPhase::Attack, isAiming = isAttack && command.aimPlayerId != 0;
     const float submit = !trade ? left : isAiming ? 196 : 52, submitWidth = 316 - submit;
+    if (exchangeOpen_ && !command.chosenIndices.empty()) {
+        paint_.framed(DISCARD_LEFT, ACTIONS_TOP, DISCARD_SIZE, DISCARD_SIZE, 10, MINT, BRAND, 2);
+        paint_.icon("icons/back", DISCARD_LEFT + 9, ACTIONS_TOP + 9, 24, BRAND);
+        // Taking the card back closes the exchange.
+        if (press(DISCARD_LEFT, ACTIONS_TOP, DISCARD_SIZE, DISCARD_SIZE, 10)) return toggleCard(selectedHandCursor_);
+    }
     if (isAiming) drawTargets(52, ACTIONS_TOP, 140, ACTIONS_HEIGHT);
     PanelLook look;
     if (isAttack && board.attackPanel) look = lookOfAttackPanel(*board.attackPanel, i18n_);
