@@ -196,9 +196,9 @@ public:
     bool isOwnTurn() const { return command_.phase != CommandPhase::None && !isPlaying_; }
     /** Whether the player's own turn has run out. */
     bool isOutOfTime() const { return turnKickReady_ && isOwnTurn(); }
-    /** True once for every turn that somebody else has let run out, which the players tell the server. */
+    /** True when somebody else has let a turn run out, which the players tell the server, and again until the battle goes on. */
     bool takeTimeoutReport();
-    void retryTimeoutReport();
+
 
     std::optional<std::string> popSound();
 

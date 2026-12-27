@@ -195,10 +195,8 @@ void App::handleNetEvent(const NetEvent& ev) {
                 const auto& action = ev.actionOrPath;
                 const bool isRefused = ev.status >= 400 && ev.status < 500;
                 if (action == "join-room" && isRefused) leaveLostRoom(ev.error);
-                else if (action == "kick-user") {
-                    // Somebody else was faster, or it was too early.
-                    if (battle_) battle_->retryTimeoutReport();
-                } else if (action == "keep-alive") reloadRoom();
+                else if (action == "kick-user") {} // is repeated anyway
+                else if (action == "keep-alive") reloadRoom();
                 else {
                     setStatus("Server error: " + ev.error, 3000.0f);
                     // Whatever went wrong, the server's view of the room is the right one.

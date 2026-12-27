@@ -20,7 +20,37 @@ static nlohmann::json loadJsonFile(const std::string& path) {
     return j;
 }
 
+/** Whoever does not answer is reported, until the battle goes on. */
+static void testTurnTimeout() {
+    nlohmann::json texts;
+    std::ifstream("romfs/i18n/en.json") >> texts;
+    ItemCatalog catalog;
+    catalog.loadFromJson(texts["items"]);
+    const auto player = [](int id, const char* user) { return nlohmann::json{{"id", id}, {"userId", user}, {"name", user}, {"hp", 40}, {"mp", 10}, {"cp", 20}, {"items", nlohmann::json::array()}}; };
+    nlohmann::json game = {{"players", {player(1, "a"), player(2, "b")}}, {"gf", 3}, {"attackTurnPlayerId", 1}, {"updateCount", 7}, {"events", nlohmann::json::array()}};
+    const auto reports = [&](const char* user, bool hasLimit, float seconds) {
+        BattleSession session(catalog, Rules::forMode("duel"), user, true, hasLimit);
+        session.receive(decodeGameState(game));
+        int count = 0;
+        for (float ms = 0; ms < seconds * 1000; ms += 10) {
+            session.update(10);
+            count += session.takeTimeoutReport();
+        }
+        assert(session.isOutOfTime() == (hasLimit && user == std::string("a") && seconds > 15));
+        return count;
+    };
+    assert(reports("b", true, 17) == 0);
+    assert(reports("b", true, 19) == 1);
+    assert(reports("b", true, 25) == 2);
+    assert(reports("b", false, 100) == 0);
+    assert(reports("a", true, 100) == 0);
+    assert(reports("somebody who watches", true, 100) == 0);
+    assert(Rules::forMode("duel").with({{"turnSeconds", 5}, {"maxItems", 40}}).turnSeconds == 5);
+    assert(Rules::forMode("duel").with(nullptr).turnSeconds == 15);
+}
+
 int main() {
+    testTurnTimeout();
     std::cout << "1. Loading romfs/i18n/en.json & ja.json...\n";
     auto enJson = loadJsonFile("romfs/i18n/en.json");
     auto jaJson = loadJsonFile("romfs/i18n/ja.json");

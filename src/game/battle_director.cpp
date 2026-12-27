@@ -378,13 +378,9 @@ void BattleSession::update(float dtMs) {
 
 bool BattleSession::takeTimeoutReport() {
     if (!reportMs_ || *reportMs_ > 0.0f || isOver_) return false;
-    reportMs_.reset();
+    // The clock of the server may be behind, and it does not say when a report comes too early.
+    reportMs_ = 2 * GRACE_MS;
     return true;
-}
-
-/** Does nothing if the battle went on meanwhile. */
-void BattleSession::retryTimeoutReport() {
-    if (turnTimerActive_ && !isPlaying_ && !isOwnTurn()) reportMs_ = 2 * GRACE_MS;
 }
 
 void BattleSession::startTurn() {
