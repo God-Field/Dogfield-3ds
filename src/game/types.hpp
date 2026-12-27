@@ -265,16 +265,18 @@ inline const std::vector<LanguageInfo>& allLanguages() {
 
 struct ModeInfo {
     std::string key;
+    std::string base; // the original mode that it works and looks like
     bool isQueue = false;
     bool rated = true;
     int waitSeconds = 0;
 };
 
+/** The modes of the menu, which copes with any number of them. */
 inline const std::vector<ModeInfo>& menuModes() {
     static const std::vector<ModeInfo> modes = {
-        {"training", false, false, 0},
-        {"private", false, false, 0},
-        {"duel", true, true, 10},
+        {"training", "training", false, false, 0},
+        {"private", "private", false, false, 0},
+        {"duel", "duel", true, true, 10},
     };
     return modes;
 }

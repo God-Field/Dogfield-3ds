@@ -371,6 +371,8 @@ void App::handleChatSnapshot(int slot, const nlohmann::json& doc) {
 void App::render() {
     gfx_.beginFrame();
 
+    if (page_ == Page::Menu && !bibleOpen_) prepareMenuRing();
+
     // Top screen, once per eye
     for (int eye = 0; eye < 2; ++eye) {
         if (!gfx_.beginTopEye(eye)) continue;

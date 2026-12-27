@@ -10,7 +10,7 @@ A native C++20 Nintendo (New) 3DS client for [God-Field/Dogfield](https://github
 - **The original look on two screens**:
   - The top screen is the battle board: cards, attack and defense panels, fighters, floating effects, scenery that follows fog and guardians, and guardian summonings. The bottom screen holds your hand, the commands, the roster and the chat.
   - Battle events follow the original's timing and order. Recorded battles check them against the server's own state.
-- **Stereoscopic 3D**: layers at different depths, controlled by the 3D slider, plus guardians and the logo turning in real perspective (`shaders/card3d.v.pica`).
+- **Stereoscopic 3D**: layers at different depths, controlled by the 3D slider, plus guardians, the logo and the ring of game modes turning in real perspective (`shaders/card3d.v.pica`).
 - **Dual-Screen Controls**: everything works by touch, and by buttons where the table below lists them. Names, passwords, addresses and chat use the system keyboard.
 - **All Vanilla Modes & Reference**:
   - Training, Royal Duel (with rating & top rankings), Private Rooms (teams, lock, tiebreak GF, shuffle, chat), Bible card/curse/element/guardian reference, Settings, and all 10 upstream languages, with bundled fonts for Japanese, Korean and Chinese.

@@ -128,32 +128,33 @@ void App::enterMode(int index) {
     if (isBusy_) return;
     const auto& mode = menuModes()[index];
     if (mode.isQueue) return enterDuel();
-    if (mode.key != "private") return createRoom(mode.key);
-    askText(i18n_.menu("roomPassword"), config_.roomPassword, 20, [this](const std::string& password) {
+    if (mode.base != "private") return createRoom(mode.key);
+    askText(i18n_.menu("roomPassword"), config_.roomPassword, 20, [this, key = mode.key](const std::string& password) {
         if (password.empty()) return;
         config_.roomPassword = password;
         config_.save();
-        createRoom("private", {{"password", password}});
+        createRoom(key, {{"password", password}});
     });
 }
 
-static constexpr float MENU_CARD = 256, MENU_STEP = 272;
+static constexpr float MENU_CARD = 208, MENU_STEP = 222;
 
 /** Where the cards are, which make room for the return button. */
 struct MenuLayout {
     float top, height, dots;
 };
 static MenuLayout menuLayout(bool canReturn) {
-    return canReturn ? MenuLayout{30, 126, 163} : MenuLayout{32, 160, 202};
+    return canReturn ? MenuLayout{34, 112, 156} : MenuLayout{48, 124, 188};
 }
 
 static int modeAt(int position) {
-    return ((position % 3) + 3) % 3;
+    const int count = static_cast<int>(menuModes().size());
+    return ((position % count) + count) % count;
 }
 
 /** How near a mode is to the middle: 1 there, and 0 from the next card on. */
 static float closeness(int mode, float scroll) {
-    const float distance = std::fabs(std::remainder(scroll - mode, 3.0f));
+    const float distance = std::fabs(std::remainder(scroll - mode, static_cast<float>(menuModes().size())));
     return std::max(0.0f, 1.0f - distance);
 }
 
@@ -222,19 +223,53 @@ void App::updateMenu() {
     }
 }
 
+// The ring has room for eight cards, whatever the number of modes. Each place shows the next mode when it comes to the front.
+static constexpr float RING_CARD_W = 160, RING_CARD_H = 134, RING_RADIUS = 204, RING_ANGLE = 45;
+static constexpr int RING_PLACES = 8, RING_FACES = StereoRenderer::PANELS - 1, RING_BACK = RING_FACES;
+
+static int panelAt(int position) {
+    return ((position % RING_FACES) + RING_FACES) % RING_FACES;
+}
+
+/** Draws the cards that are to be seen from the front, and the back that all of them share. */
+void App::prepareMenuRing() {
+    const int middle = static_cast<int>(std::lround(menuScroll_));
+    for (int i = middle - 1; i <= middle + 2; ++i) {
+        const int mode = modeAt(i), panel = panelAt(i);
+        const std::string strip = userCount(mode), shown = config_.language + "|" + menuModes()[mode].key + "|" + strip;
+        if (menuPanels_[panel] == shown) continue;
+        if (!gfx_.beginPanel(panel, BRAND)) return;
+        // The empty margin keeps the edges smooth.
+        drawModeCard(2, 2, RING_CARD_W - 4, RING_CARD_H - 4, mode, strip);
+        gfx_.endPanel();
+        menuPanels_[panel] = shown;
+    }
+    if (menuPanels_[RING_BACK].empty() && gfx_.beginPanel(RING_BACK, BRAND)) {
+        paint_.plate(2, 2, RING_CARD_W - 4, RING_CARD_H - 4, 16, BRAND, MINT, 6, 1);
+        gfx_.endPanel();
+        menuPanels_[RING_BACK] = "back";
+    }
+}
+
 void App::renderTopMenu() {
     drawBackdrop("menu", false);
-    drawTitleBar(i18n_.app("title"));
-    // All the modes. The one below comes closer.
-    for (int i = 0; i < 3; ++i) {
-        const float near = closeness(i, menuScroll_), w = 108 + near * 20, h = 118 + near * 26;
-        const float x = 72 + i * 128 - w / 2, y = 130 - h / 2;
-        paint_.setDepth(-0.2f + near * 0.9f);
-        paint_.setAlpha(near);
-        drawFocus(x, y, w, h, 16);
-        paint_.setAlpha(1);
-        drawModeCard(x, y, w, h, i, userCount(i));
+    struct Place {
+        int position;
+        float angle, nearness;
+    };
+    std::vector<Place> places;
+    const int middle = static_cast<int>(std::lround(menuScroll_));
+    for (int i = middle - 3; i < middle - 3 + RING_PLACES; ++i) {
+        const float angle = (i - menuScroll_) * RING_ANGLE;
+        places.push_back({i, angle, std::cos(angle * static_cast<float>(M_PI) / 180)});
     }
+    std::sort(places.begin(), places.end(), [](const Place& a, const Place& b) { return a.nearness < b.nearness; });
+    for (const auto& [position, angle, nearness] : places) {
+        // Seen from the middle of the screen, a card turns its back a little before it stands sideways.
+        const bool isFront = nearness > 0.39f;
+        gfx_.drawOnRing(isFront ? panelAt(position) : RING_BACK, RING_CARD_W, RING_CARD_H, 200, 123, RING_RADIUS, angle, isFront ? 0.55f + nearness * 0.45f : 0.75f + nearness * 0.2f);
+    }
+    drawTitleBar(i18n_.app("title"));
 }
 
 void App::renderBottomMenu() {
@@ -253,12 +288,14 @@ void App::renderBottomMenu() {
         const bool isPressed = isMenuHeld_ && !isMenuDragged_ && menuHeldX_ >= x && menuHeldX_ <= x + MENU_CARD;
         if (isPressed) paint_.round(x, layout.top, MENU_CARD, layout.height, 16, rgb(0x000000, 48));
     }
-    for (int i = 0; i < 3; ++i) {
-        const float near = closeness(i, menuScroll_), width = 8 + near * 12;
-        // The dots before a wide one keep their distance.
-        float x = 160 - (3 * 8 + 12 + 2 * 8) / 2.0f;
-        for (int before = 0; before < i; ++before) x += 16 + closeness(before, menuScroll_) * 12;
-        paint_.round(x, layout.dots, width, 8, 4, near > 0.5f ? HOT_PINK : BRAND);
+    // A dot for each mode. Many of them move closer together.
+    const int count = static_cast<int>(menuModes().size());
+    const float step = std::min(16.0f, 280.0f / count), size = std::min(8.0f, step * 0.6f);
+    float x = 160 - (count * step + 12 - (step - size)) / 2;
+    for (int i = 0; i < count; ++i) {
+        const float near = closeness(i, menuScroll_);
+        paint_.round(x, layout.dots + (8 - size) / 2, size + near * 12, size, size / 2, near > 0.5f ? HOT_PINK : BRAND);
+        x += step + near * 12;
     }
     drawNavigation(true);
     drawFooter(true);

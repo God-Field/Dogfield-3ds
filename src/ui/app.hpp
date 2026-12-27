@@ -110,6 +110,7 @@ private:
     float menuHeldX_ = 0.0f;
     float menuHeldScroll_ = 0.0f;
     float menuHeldMs_ = 0.0f;
+    std::string menuPanels_[5]; // what the panels of the ring show
     bool signedInOnce_ = false;
     bool isBusy_ = false;
     std::unordered_map<std::string, int> userCounts_;
@@ -218,6 +219,7 @@ private:
     void updateMenu();
     void slideMenu(int step);
     void dragMenu();
+    void prepareMenuRing();
     void updateDuel();
     void updateRoom(float dtMs);
     void updateBattle(float dtMs);

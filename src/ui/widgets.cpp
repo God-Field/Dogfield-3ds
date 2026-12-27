@@ -138,14 +138,14 @@ std::string App::userCount(int index) const {
 }
 
 void App::drawModeCard(float x, float y, float w, float h, int index, const std::string& strip) {
-    const std::string& key = menuModes()[index].key;
+    const std::string &key = menuModes()[index].key, &base = menuModes()[index].base;
     uint32_t ground = LAVENDER, ink = BRAND_BLUE, band = BRAND_BLUE, bandInk = LAVENDER;
     const float radius = std::min(16.0f, h * 0.14f);
-    if (key == "private") {
+    if (base == "private") {
         ground = BRAND, ink = MINT, band = MINT, bandInk = BRAND;
         paint_.plate(x, y, w, h, radius, ground, ink, 2, 1);
     } else {
-        if (key == "duel") ground = ROSE_WHISPER, ink = band = PINK, bandInk = ROSE_WHISPER;
+        if (base == "duel") ground = ROSE_WHISPER, ink = band = PINK, bandInk = ROSE_WHISPER;
         paint_.framed(x, y, w, h, radius, ground, ink, 2);
     }
     paint_.text(i18n_.modeName(key), x + 6, y + h * 0.04f, w - 12, h * 0.44f, {h * 0.33f, ink, true, Align::Center});
