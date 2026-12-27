@@ -78,6 +78,8 @@ HttpResponse HttpClient::request(
         std::string line = k + ": " + v;
         slist = curl_slist_append(slist, line.c_str());
     }
+    // curl labels every POST as form data; Dogfield answers 415 to that on requests without a body.
+    if (method == "POST" && body.empty()) slist = curl_slist_append(slist, "Content-Type:");
     if (slist) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, slist);
 
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeToString);
