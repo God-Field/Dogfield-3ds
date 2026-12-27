@@ -14,7 +14,7 @@ A native C++20 Nintendo (New) 3DS client for [God-Field/Dogfield](https://github
 - **Dual-Screen Controls**: everything works by touch, and by buttons where the table below lists them. Names, passwords, addresses and chat use the system keyboard.
 - **All Vanilla Modes & Reference**:
   - Training, Royal Duel (with rating & top rankings), Private Rooms (teams, lock, tiebreak GF, shuffle, chat), Bible card/curse/element/guardian reference, Settings, and all 10 upstream languages, with bundled fonts for Japanese, Korean and Chinese.
-  - The card under the cursor is shown large on the top screen. Hands of any size fit (18 cards by default, up to 99 by room rules), and Discard is a button of its own.
+  - The card under the cursor is shown large on the top screen. Hands of any size fit (18 cards by default, up to 99 by room rules), and Discard is a button of its own. Gifts drop in, open, and slide to their sorted place. Targets can be tapped under the hand.
   - **Battle motion** in Settings: attacks lean in, hits push back and heavy damage shakes the board. Off keeps the board calm; the timing is the same.
 - **Mod-Ready Data Architecture**:
   - Item catalog, rules, translations, and sprite manifest (`romfs/gfx/manifest.json`) are data-driven to support future mod content.

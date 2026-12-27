@@ -46,11 +46,15 @@ const HandCard* App::previewedCard() const {
     const int count = static_cast<int>(hand.size());
     const HandCard* card = selectedHandCursor_ >= 0 && selectedHandCursor_ < count ? &hand[selectedHandCursor_] : battle_->tradeCard() ? &*battle_->tradeCard() : nullptr;
     if (!card || !card->shown() || card->cover != CardCover::None) return nullptr;
-    // A chosen defense lies in this place itself.
-    return command.phase == CommandPhase::Defense && card->isChosen ? nullptr : card;
+    // A card that is no use now is only shown to somebody who went to it.
+    const int slot = card == (battle_->tradeCard() ? &*battle_->tradeCard() : nullptr) ? -1 : selectedHandCursor_;
+    if (!card->isChosen && !battle_->canChooseHandCard(slot) && heldSlot_ < 0 && selectedHandCursor_ == turnCursor_) return nullptr;
+    // A chosen card lies on the board itself. Holding it shows it again, where it does not cover the defense.
+    return card->isChosen && (command.phase == CommandPhase::Defense || heldSlot_ < 0) ? nullptr : card;
 }
 
 void App::prepareBattle() {
+    if (!battle_->isOwnTurn()) turnCursor_ = selectedHandCursor_;
     const HandCard* card = previewedCard();
     if (card) {
         if (previewItem_ != card->shown()) previewMs_ = 0.0f;
@@ -133,13 +137,6 @@ void App::renderTopBattle() {
         const uint32_t color = battle_->isDark() ? INK : HOT_PINK;
         // The arrow is drawn to the right; the other way it is turned.
         paint_.icon(isRight ? "icons/target" : "icons/target-left", HALF - 13, 20, 26, color);
-    }
-
-    // The time of this turn
-    paint_.setDepth(0.0f);
-    if (battle_->isOwnTurn()) {
-        const float total = battle_->turnTotalMs(), share = total > 0.0f ? std::clamp(battle_->turnRemainingMs() / total, 0.0f, 1.0f) : 1.0f;
-        paint_.round(-8, 211, 8 + 296 * share, 7, 3, battle_->isTurnAlarming() ? RED : BRAND);
     }
 
     drawRoster();
@@ -230,6 +227,10 @@ void App::drawBoardSide(Side side) {
         paint_.setAlpha(1.0f);
     }
 
+    // While its owner is choosing, the sum of the own cards is on the button below.
+    const auto phase = battle_->command().phase;
+    const bool isOnButton = battle_->isOwnTurn() && ((phase == CommandPhase::Attack && side == board.attackSide()) || (phase == CommandPhase::Defense && side == board.targetSide()));
+    if (isOnButton) return;
     paint_.setDepth(0.2f);
     if (board.attackPanel && side == board.attackSide()) {
         const PanelLook look = lookOfAttackPanel(*board.attackPanel, i18n_);

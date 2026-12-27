@@ -142,6 +142,14 @@ private:
     BattleTab battleTab_ = BattleTab::Hand;
     bool areMiraclesShown_ = false;
     std::unordered_map<int, float> giftOpenings_; // how long the gifts on the hand have been opening, by card
+    /** Where a card of the hand is drawn, on its way from one place to another. */
+    struct HandMotion {
+        float fromX = 0, fromY = 0, fromSize = 0, toX = 0, toY = 0, toSize = 0;
+        float moveMs = 0, ageMs = 0;
+        bool isSeen = false;
+    };
+    std::unordered_map<int, HandMotion> handMotions_;
+    int turnCursor_ = 0; // where the cursor was when the turn began
     float chatScroll_ = 0.0f;
 
     // Reading cards: the stylus slides over the hand, and a short tap chooses.
@@ -267,9 +275,12 @@ private:
     void renderBottomBattle();
     void drawBattleBar();
     void drawHand();
+    void moveHand();
     int slotAt(float x, float y) const;
     void drawHandCard(const HandCard& card, bool isTrade, float x, float y, float size, float labelHeight, bool isFocused, bool isDisabled);
     void drawActions();
+    void drawTargets(float x, float y, float w, float h);
+    void drawCardNote(float x, float y, float w, float h, const ItemDefinition& item);
     void drawExchange();
     void drawWideRoster();
     void drawChat();

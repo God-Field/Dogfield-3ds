@@ -1,6 +1,7 @@
 #include "app.hpp"
 #include <algorithm>
 #include <cmath>
+#include <vector>
 #include "game/rules_engine.hpp"
 #include "theme.hpp"
 
@@ -9,9 +10,10 @@ namespace gf {
 
 using namespace theme;
 
-static constexpr float ACTIONS_TOP = 194;
-// The discard card is a button of its own, beside the one that sends the cards.
-static constexpr float DISCARD_LEFT = 124, DISCARD_SIZE = 42;
+static constexpr float ACTIONS_TOP = 194, ACTIONS_HEIGHT = 42, SLIDE_MS = 300;
+static float easeOut(float t) { t = 1 - std::clamp(t, 0.0f, 1.0f); return 1 - t * t * t; }
+// The discard card is a button of its own, always in the corner.
+static constexpr float DISCARD_LEFT = 4, DISCARD_SIZE = 42;
 
 /**
  * Up to ten cards are large. More make them smaller: a full hand of 18 fills three rows.
@@ -230,22 +232,71 @@ int App::slotAt(float x, float y) const {
     return -1;
 }
 
+/** Every card slides to its place, for example when the hand is sorted after a gift. */
+void App::moveHand() {
+    const auto& hand = battle_->hand();
+    const HandGrid grid = gridFor(static_cast<int>(hand.size()));
+    for (auto& [key, motion] : handMotions_) motion.isSeen = false;
+    for (size_t i = 0; i < hand.size(); ++i) {
+        const int column = static_cast<int>(i) % grid.columns, row = static_cast<int>(i) / grid.columns;
+        const float x = grid.left + column * grid.stepX, y = grid.top + row * grid.stepY;
+        auto [found, isNew] = handMotions_.try_emplace(hand[i].key);
+        HandMotion& motion = found->second;
+        motion.isSeen = true;
+        if (isNew) {
+            motion = {x, y, grid.size, x, y, grid.size, SLIDE_MS, 0, true};
+            continue;
+        }
+        motion.moveMs = std::min(SLIDE_MS, motion.moveMs + frameMs_);
+        motion.ageMs += frameMs_;
+        if (motion.toX == x && motion.toY == y && motion.toSize == grid.size) continue;
+        // A card sent elsewhere on its way goes on from where it is.
+        const float way = easeOut(motion.moveMs / SLIDE_MS);
+        motion.fromX += (motion.toX - motion.fromX) * way;
+        motion.fromY += (motion.toY - motion.fromY) * way;
+        motion.fromSize += (motion.toSize - motion.fromSize) * way;
+        motion.toX = x;
+        motion.toY = y;
+        motion.toSize = grid.size;
+        motion.moveMs = 0;
+    }
+    std::erase_if(handMotions_, [](const auto& entry) { return !entry.second.isSeen; });
+}
+
 void App::drawHand() {
     if (!battle_->hasStarted() || !battle_->self()) return;
     const auto& hand = battle_->hand();
     const auto& trade = battle_->tradeCard();
     const int count = static_cast<int>(hand.size()) + (trade ? 1 : 0);
     const HandGrid grid = gridFor(static_cast<int>(hand.size()));
-    // The card under the cursor comes last, so that its frame stays whole.
-    for (int turn = 0; turn < count; ++turn) {
-        const int focused = std::clamp(selectedHandCursor_, 0, count - 1), i = turn == count - 1 ? focused : turn < focused ? turn : turn + 1;
+    moveHand();
+    // Moving cards pass over those that stay. The one under the cursor comes last, so that its frame stays whole.
+    const int focused = std::clamp(selectedHandCursor_, 0, std::max(0, count - 1));
+    std::vector<int> order;
+    auto isMoving = [&](int i) { return i < static_cast<int>(hand.size()) && handMotions_.at(hand[i].key).moveMs < SLIDE_MS; };
+    for (bool moving : {false, true}) for (int i = 0; i < count; ++i) if (i != focused && isMoving(i) == moving) order.push_back(i);
+    if (count > 0) order.push_back(focused);
+    for (int i : order) {
         const bool isTrade = i == static_cast<int>(hand.size());
         const HandCard& card = isTrade ? *trade : hand[i];
-        const float x = isTrade ? DISCARD_LEFT : grid.left + (i % grid.columns) * grid.stepX;
-        const float y = isTrade ? ACTIONS_TOP : grid.top + (i / grid.columns) * grid.stepY;
         const auto phase = battle_->command().phase;
         const bool isChoosing = battle_->isOwnTurn() && (phase == CommandPhase::Attack || phase == CommandPhase::Defense);
-        drawHandCard(card, isTrade, x, y, isTrade ? DISCARD_SIZE : grid.size, isTrade ? 0 : grid.label, i == selectedHandCursor_, isChoosing && !battle_->canChooseHandCard(isTrade ? -1 : i));
+        const bool isDisabled = isChoosing && !battle_->canChooseHandCard(isTrade ? -1 : i), isFocused = i == selectedHandCursor_;
+        if (isTrade) {
+            drawHandCard(card, true, DISCARD_LEFT, ACTIONS_TOP, DISCARD_SIZE, 0, isFocused, isDisabled);
+            continue;
+        }
+        const HandMotion& motion = handMotions_.at(card.key);
+        const float way = easeOut(motion.moveMs / SLIDE_MS);
+        float x = motion.fromX + (motion.toX - motion.fromX) * way, y = motion.fromY + (motion.toY - motion.fromY) * way;
+        float size = motion.fromSize + (motion.toSize - motion.fromSize) * way;
+        // A new place drops in from above. A gift swells a little while it opens.
+        const float drop = 1 - easeOut(motion.ageMs / SLIDE_MS);
+        y -= drop * 26;
+        const auto opening = card.cover == CardCover::Opening ? giftOpenings_.find(card.key) : giftOpenings_.end();
+        const float swell = opening == giftOpenings_.end() ? 0 : std::sin(std::min(1.0f, opening->second / 250) * static_cast<float>(M_PI)) * 0.14f;
+        const float grown = size * (1 + swell - drop * 0.4f);
+        drawHandCard(card, false, x + (size - grown) / 2, y + (size - grown) / 2, grown, grid.label, isFocused, isDisabled);
     }
 
     // Sliding over the cards reads them, and so does holding one. A short tap chooses.
@@ -273,63 +324,41 @@ void App::drawActions() {
     const auto& trade = battle_->tradeCard();
     const auto& command = battle_->command();
     const auto& board = battle_->board();
-    const bool isReading = !battle_->isOwnTurn() || command.phase == CommandPhase::Purchase;
-    // The board explains the card under the cursor while there is something to choose.
-    const float right = isReading ? 156 : trade ? 172 : 136, width = 316 - right;
-
-    // The time of this turn, as on the board
+    // The time of this turn
     if (battle_->isOwnTurn()) {
         const float total = battle_->turnTotalMs(), share = total > 0.0f ? std::clamp(battle_->turnRemainingMs() / total, 0.0f, 1.0f) : 1.0f;
         paint_.rect(0, ACTIONS_TOP - 6, 320 * share, 4, battle_->isTurnAlarming() ? RED : BRAND);
     }
 
-    // The card under the cursor explains itself.
-    const ItemDefinition* shown = nullptr;
-    if (command.phase == CommandPhase::Purchase) {
-        for (const auto& card : board.cards[static_cast<int>(board.targetSide())]) if (card.model) shown = card.model;
-    } else if (selectedHandCursor_ >= 0 && selectedHandCursor_ < static_cast<int>(hand.size())) {
-        const HandCard& card = hand[selectedHandCursor_];
-        if (card.cover == CardCover::None) shown = card.shown();
-    } else if (trade) {
-        shown = trade->shown();
-    }
-    if (shown && isReading) drawItemBubble(4, ACTIONS_TOP, 148, *shown);
-
-    if (battle_->isOver()) {
-        const bool isOwner = !roomState_.users.empty() && roomState_.users[0].userId == net_.userId();
-        if (roomMode_ == "duel" || (roomIsPrivate_ && !isOwner)) return;
-        if (drawMainAction(right, ACTIONS_TOP, width, 42, i18n_.game("resetGame"), true)) {
+    const float left = 4, width = 312;
+    const bool isOwner = !roomState_.users.empty() && roomState_.users[0].userId == net_.userId();
+    if (battle_->isOver() && roomMode_ != "duel" && (!roomIsPrivate_ || isOwner)) {
+        if (drawMainAction(left, ACTIONS_TOP, width, ACTIONS_HEIGHT, i18n_.game("resetGame"), true)) {
             audio_.play("click");
             sendRoomAction("reset-game");
         }
         return;
     }
-    if (!battle_->isOwnTurn()) return;
+    if (!battle_->isOwnTurn()) {
+        // Meanwhile, the card under the cursor explains what its picture does not say.
+        const bool isCard = selectedHandCursor_ >= 0 && selectedHandCursor_ < static_cast<int>(hand.size());
+        const HandCard* card = isCard ? &hand[selectedHandCursor_] : nullptr;
+        if (card && card->cover == CardCover::None && card->shown()) drawCardNote(left, ACTIONS_TOP, width, ACTIONS_HEIGHT, *card->shown());
+        return;
+    }
 
     if (command.phase == CommandPhase::Purchase) {
         for (int i = 0; i < 2; ++i) {
             const bool isBuying = i == 0;
-            if (drawPlateButton(right + i * 82, ACTIONS_TOP, 78, 42, i18n_.game(isBuying ? "doBuy" : "doNotBuy"), 22, ROSE, CREAM)) return answerOffer(isBuying);
+            if (drawPlateButton(left + i * 158, ACTIONS_TOP, 154, ACTIONS_HEIGHT, i18n_.game(isBuying ? "doBuy" : "doNotBuy"), 24, ROSE, CREAM)) return answerOffer(isBuying);
         }
         return;
     }
 
-    // Left: whom it is about. Right: the sum of the chosen cards, which sends them when it is pressed.
-    const bool isAttack = command.phase == CommandPhase::Attack;
-    const float aimWidth = trade ? 92 : 103;
-    if (isAttack) {
-        if (const Fighter* aim = battle_->findFighter(command.aimPlayerId)) {
-            paint_.icon("icons/target", 3, ACTIONS_TOP + 10, 22, HOT_PINK);
-            drawNameBadge(27, ACTIONS_TOP + 6, aimWidth, 30, *aim);
-            if (press(2, ACTIONS_TOP, 27 + aimWidth, 42, 8)) aimAtNextEnemy(1);
-        }
-    } else if (board.attackPanel) {
-        const PanelLook look = lookOfAttackPanel(*board.attackPanel, i18n_);
-        if (look.valid) {
-            paint_.icon("icons/target", 3, ACTIONS_TOP + 10, 22, HOT_PINK);
-            drawPanel(27, ACTIONS_TOP + 6, aimWidth, 30, look);
-        }
-    }
+    // Left: the discard card and the possible targets. Right: the sum of the chosen cards, which sends them when it is pressed.
+    const bool isAttack = command.phase == CommandPhase::Attack, isAiming = isAttack && command.aimPlayerId != 0;
+    const float submit = !trade ? left : isAiming ? 196 : 52, submitWidth = 316 - submit;
+    if (isAiming) drawTargets(52, ACTIONS_TOP, 140, ACTIONS_HEIGHT);
     PanelLook look;
     if (isAttack && board.attackPanel) look = lookOfAttackPanel(*board.attackPanel, i18n_);
     if (!isAttack && board.defensePanel) look = lookOfDefensePanel(*board.defensePanel, i18n_);
@@ -343,8 +372,52 @@ void App::drawActions() {
         look.fgColor = itemColor(*card->shown());
         look.bgColor = MINT_PALE;
     }
-    drawPanel(right, ACTIONS_TOP, width, 42, look);
-    if (press(right, ACTIONS_TOP, width, 42, 10)) submitCommand();
+    drawPanel(submit, ACTIONS_TOP, submitWidth, ACTIONS_HEIGHT, look);
+    if (press(submit, ACTIONS_TOP, submitWidth, ACTIONS_HEIGHT, 10)) submitCommand();
+}
+
+/** Everybody who can be aimed at, for a tap. */
+void App::drawTargets(float x, float y, float w, float h) {
+    const Fighter* self = battle_->self();
+    std::vector<const Fighter*> fighters;
+    for (const auto& fighter : battle_->fighters()) if (!fighter.dead) fighters.push_back(&fighter);
+    // Nine do not fit. The large roster still has oneself then.
+    if (fighters.size() > 8 && self) std::erase_if(fighters, [&](const Fighter* fighter) { return fighter->id == self->id; });
+    const int count = static_cast<int>(fighters.size()), rows = 2, columns = std::max(1, (count + rows - 1) / rows);
+    const float gap = 3, chipWidth = (w - gap * (columns - 1)) / columns, chipHeight = (h - gap) / rows;
+    for (int i = 0; i < count; ++i) {
+        const Fighter& fighter = *fighters[i];
+        const TeamLook& team = teamLook(fighter.team);
+        const float left = x + (i % columns) * (chipWidth + gap), top = y + (i / columns) * (chipHeight + gap);
+        const bool isAimed = battle_->command().aimPlayerId == fighter.id;
+        paint_.framed(left, top, chipWidth, chipHeight, 7, team.ground, isAimed ? HOT_PINK : team.line, isAimed ? 2 : 1);
+        paint_.text(fighter.shownName(), left + 4, top, chipWidth - 8, chipHeight, {14, nameColor(fighter), true, Align::Center});
+        if (fighter.isHidden()) paint_.round(left, top, chipWidth, chipHeight, 7, FOG);
+        if (press(left, top, chipWidth, chipHeight, 7)) return battle_->aimAt(fighter.id);
+    }
+}
+
+/** A card in words. Its picture, and its attack or defense, are on the hand already. */
+void App::drawCardNote(float x, float y, float w, float h, const ItemDefinition& item) {
+    const uint32_t color = itemColor(item);
+    const ItemSummary words = summarizeItem(item, i18n_);
+    const std::string kind = i18n_.reference(item.category);
+    const bool isOnHand = item.attack > 0 || (item.category == "armor" && item.defense > 0) || words.primary.empty();
+    const std::string& about = !words.markup.empty() ? words.markup : words.secondary;
+    paint_.framed(x, y, w, h, 9, MINT_PALE, PAGE, 1);
+    paint_.text(item.name, x + 8, y, 116, h, {18, color, true});
+    const bool hasEnd = item.price > 0 || item.cost > 0;
+    const float left = x + 132, room = w - 140 - (hasEnd ? 50 : 0), line = about.empty() ? h : 17;
+    paint_.text(isOnHand ? kind : words.primary, left, y + (about.empty() ? 0 : 1), room, line, {14, color, !isOnHand});
+    if (!about.empty()) paint_.paragraph(about, left, y + 17, room, h - 18, {12, color}, 1.0f, true);
+    if (item.price > 0) {
+        paint_.framed(x + w - 42, y + 3, 36, 36, 18, YELLOW_PALE, KHAKI, 1);
+        paint_.text(fillField(i18n_.game("priceCP"), "price", std::to_string(item.price)), x + w - 40, y + 3, 32, 36, {16, TEXT, false, Align::Center});
+    } else if (item.cost > 0) {
+        paint_.round(x + w - 48, y + 5, 42, 32, 6, PERIWINKLE);
+        paint_.text(i18n_.game("cost"), x + w - 46, y + 6, 38, 14, {12, LAVENDER, false, Align::Center});
+        paint_.text(fillField(i18n_.game("costMP"), "mp", std::to_string(item.cost)), x + w - 46, y + 20, 38, 16, {14, LAVENDER, true, Align::Center});
+    }
 }
 
 void App::drawExchange() {

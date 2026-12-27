@@ -224,6 +224,7 @@ void App::openRoom(const std::string& mode, const std::string& roomId) {
     chatLog_.clear();
     floatingMessages_.clear();
     giftOpenings_.clear();
+    handMotions_.clear();
     rosterForward_.clear();
     previewItem_ = nullptr;
     heldSlot_ = -1;
