@@ -139,6 +139,7 @@ private:
     std::string roomMode_;
     std::string roomId_;
     std::unordered_set<uint32_t> roomTags_; // what was asked of the server for this room
+    bool isStarting_ = false;  // or going back to the lobby, which a second press must not ask for again
     bool needsReload_ = false; // show the battle as the server knows it, whatever happened here
     nlohmann::json lastChats_[3];
     bool roomIsPrivate_ = false;

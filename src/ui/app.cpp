@@ -193,6 +193,7 @@ void App::handleNetEvent(const NetEvent& ev) {
                 }
             } else if (roomTags_.erase(ev.tag) && !ev.ok && page_ == Page::Room && !roomLeaving_) {
                 const auto& action = ev.actionOrPath;
+                if (action == "start-game" || action == "reset-game") isStarting_ = false;
                 const bool isRefused = ev.status >= 400 && ev.status < 500;
                 if (action == "join-room" && isRefused) leaveLostRoom(ev.error);
                 else if (action == "kick-user") {} // is repeated anyway
@@ -266,6 +267,7 @@ void App::openRoom(const std::string& mode, const std::string& roomId) {
     roomLeaving_ = false;
     roomWasMember_ = false;
     roomTags_.clear();
+    isStarting_ = false;
     needsReload_ = false;
     for (auto& chat : lastChats_) chat = nullptr;
     keepAliveTimerMs_ = 0.0f;
@@ -309,6 +311,10 @@ void App::leaveRoom() {
 }
 
 void App::sendRoomAction(const std::string& action, const nlohmann::json& extra) {
+    if (action == "start-game" || action == "reset-game") {
+        if (isStarting_) return;
+        isStarting_ = true;
+    }
     keepAliveTimerMs_ = 0.0f;
     nlohmann::json payload = extra.is_object() ? extra : nlohmann::json::object();
     payload["mode"] = roomMode_;
@@ -382,6 +388,7 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
     roomWasMember_ = true;
     const bool isReloading = needsReload_;
     needsReload_ = false;
+    isStarting_ = false;
 
     if (roomState_.game.has_value()) {
         const GameState& gs = *roomState_.game;
