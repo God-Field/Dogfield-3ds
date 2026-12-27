@@ -80,6 +80,9 @@ struct BoardCard {
     CardCover cover = CardCover::None;
     CardGlow glow = CardGlow::None;
     float animT = 0.0f; // 0 -> 1 fly-in animation
+    float slide = 0.0f; // from the other side, while an attack turns around: 1 or -1 -> 0
+    const ItemDefinition* former = nullptr; // what a dream took it for, which fades away
+    float formerMs = 0.0f, coverMs = 0.0f, glowMs = 0.0f; // since the change
 };
 
 struct BoardBadge {
@@ -119,8 +122,8 @@ struct PlayingEffect {
     bool isDark = false;
     bool isBought = false;
     bool isOffering = false;
-    bool isOpen = false;
-    int step = 1;
+    bool isAlone = false; // an item without its price, or the other way around
+    float delayMs = 0.0f; // before it begins to move
     int team = 0;
     StatValues before;
     StatValues after;
@@ -195,7 +198,6 @@ public:
     std::optional<std::string> popSound();
 
 private:
-    void clearOwnPreview(Side side);
     struct Step {
         float waitMs = 0.0f;
         std::function<void()> action;
@@ -228,28 +230,88 @@ private:
     bool turnTimerActive_ = false;
     bool turnKickReady_ = false;
 
-    std::deque<GameState> pendingSnapshots_;
-    std::deque<Step> steps_;
+    std::deque<BattleEvent> events_; // still to be shown
+    std::deque<Step> steps_;        // of the event that is being shown
+    std::vector<Step> script_;       // added by the current step
     float stepTimerMs_ = 0.0f;
     std::deque<std::string> soundQueue_;
 
     void pushSound(const std::string& s) { soundQueue_.push_back(s); }
     float paced(float ms) const { return ms * static_cast<float>(rules_.animationPercent) / 100.0f; }
 
+    Fighter makeFighter(const PlayerStatus& player) const;
+    void loadHand(const std::vector<ItemSlot>& slots);
     void loadImmediate(const GameState& gs);
     void enqueueSnapshot(const GameState& gs);
-    void enqueueEvent(const BattleEvent& ev);
+    void endBattle();
     void startTurn();
     void startCommand(CommandPhase phase);
     void stopCommand();
+    void withdrawCommand();
     void updateCommandPanels();
     void arrangeHand(bool keepOrder = false);
-    void settleHand(int commandCardId = 0);
+    void settleHand(std::optional<int> commandCardId = std::nullopt);
     int addEffect(PlayingEffect eff);
-    /** An effect of this kind on one side of the board. */
-    PlayingEffect makeEffect(const std::string& kind, Side side, float ms) const;
-    void showCoins(Side from, Side to, int amount, float ms);
-    void removeEffect(int key);
+
+    // battle_events.cpp
+    void act(std::function<void()> action);
+    void wait(float ms);
+    void flushScript();
+    void advanceSteps(float dtMs);
+    void playEvent(const BattleEvent& event);
+
+    Fighter* fighterOn(Side side);
+    int idOn(Side side) const;
+    std::optional<Side> sideOf(int id) const;
+    bool isSelf(int id) const;
+    void with(int id, const std::function<void(Fighter&)>& change);
+    void beside(int id, const std::function<void(Side)>& run);
+
+    void setBadge(Side side, int id, bool isCovered = false);
+    void uncoverBadge(Side side);
+    BoardCard& addCard(Side side, const ItemDefinition* model, bool isDisguised = false, bool isCovered = false);
+    BoardCard& addCard(Side side, const ItemSlot& slot, bool isCovered = false);
+    BoardCard* cardOf(int key);
+    std::vector<const ItemDefinition*> modelsOn(Side side) const;
+    bool isAttackHidden() const;
+    void uncoverCards(Side side);
+    void wakeCard(Side side, const ItemSlot& slot, int damage = 0, int hitRate = 0);
+    void pulseCard(Side side, int index);
+    void pointAt(int id);
+    void turnAround();
+    void loadAttack(const AttackCommand& command);
+    void keepRoomForGuardian(Side side, size_t itemCount);
+
+    static PlayingEffect makeEffect(const std::string& kind, Side side);
+    void show(PlayingEffect effect, float ms, const std::string& sound = "");
+    void showWord(const std::string& word, Side side);
+    void showOutcome(const std::string& outcome);
+    void showStat(const std::string& stat, int amount, Side side);
+    void showExchange(int team, StatValues before, StatValues after);
+    void showItem(const ItemDefinition* model, Side from, Side to, bool isAlone);
+    void showCoins(int amount, Side from, Side to, bool hasItem = false);
+    void showSale(const ItemDefinition* model, Side from, Side to, bool isItemAlone);
+    void showRemoval(std::vector<const ItemDefinition*> models, Side side, bool isOffering);
+    void showGuardian(const std::string& move, const std::string& guardian, Side side);
+    void setFog(bool isFoggy);
+
+    HandCard* handCard(int id);
+    void addToHand(const ItemSlot* slot = nullptr);
+    void takeInHand(int fighterId, const ItemSlot& slot);
+    void showLoss(Side side, const std::vector<ItemSlot>& slots, bool leavesPlace = false);
+    void loseOverflow(Side side, const std::optional<ItemSlot>& slot, bool leavesPlace = false);
+    void removeRest(Side side, bool isOffering);
+    void useOwnCard(int fighterId, Side side, const ItemSlot& slot);
+
+    void spendAllMp();
+    void playAttack(const std::vector<ItemSlot>& slots);
+    void playGuardianAttack(const AttackCommand& attack);
+    void playDyingAttack(const AttackCommand& attack, const ItemSlot& slot);
+    void playTarget(int id);
+    void announceTarget(int id);
+    void waitForDefense(int id);
+    void playDefense(const std::vector<ItemSlot>& slots);
+    void playRevive(int id, const ItemSlot& slot);
 };
 
 } // namespace gf

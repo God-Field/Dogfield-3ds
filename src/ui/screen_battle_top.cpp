@@ -94,10 +94,29 @@ void App::drawBoardSide(Side side) {
         display.counterCurse = card.counterCurse;
         display.isAttack = side == board.attackSide();
         if (display.isAttack && display.damage == 0 && board.attackPanel) display.damage = board.attackPanel->attack;
-        const float arrival = 1 - easeOut(card.animT);
+        const float arrival = 1 - easeOut(card.animT), left = x + CARD_LEFT + card.slide * std::fabs(card.slide) * HALF;
+        const float height = CARD_WIDTH * 0.3f, y = CARD_TOP + offset - arrival * 10;
         paint_.setDepth(0.25f + i * 0.05f + arrival * 0.6f);
-        paint_.setAlpha(card.animT);
-        drawItemBubble(x + CARD_LEFT, CARD_TOP + offset - arrival * 10, CARD_WIDTH, *card.model, display, card.disguised, arrival * (side == Side::Left ? -80 : 80));
+        // Fog hides a card until it lifts.
+        const float seen = card.cover == CardCover::Closed ? 0 : card.cover == CardCover::Opening ? easeIn(card.coverMs / 500) : 1;
+        if (seen > 0) {
+            paint_.setAlpha(card.animT * seen);
+            drawItemBubble(left, y, CARD_WIDTH, *card.model, display, card.disguised, arrival * (side == Side::Left ? -80 : 80));
+        }
+        if (card.former && card.formerMs < 750) {
+            paint_.setAlpha(1 - easeIn(card.formerMs / 750));
+            drawItemBubble(left, y, CARD_WIDTH, *card.former, {}, true);
+        }
+        if (card.cover != CardCover::None) {
+            paint_.setAlpha(1 - (card.cover == CardCover::Opening ? seen : 0));
+            paint_.round(left, y, CARD_WIDTH, height, 4, FOG);
+        }
+        if (card.glow != CardGlow::None) {
+            const bool isPulse = card.glow == CardGlow::Pulse;
+            const float t = card.glowMs / (isPulse ? 1000 : 500);
+            paint_.setAlpha(std::clamp(1 - std::fabs(2 * t - 1), 0.0f, 1.0f));
+            paint_.round(left, y, CARD_WIDTH, height, 4, isPulse ? itemColor(*card.model) : PAGE);
+        }
         paint_.setAlpha(1.0f);
     }
 
@@ -205,29 +224,84 @@ void App::drawEffect(const PlayingEffect& effect) {
             paint_.round(x, y, w, h, radius, isHp ? GREEN_BRIGHT : PERIWINKLE);
             paint_.text(fillField(word(effect.text), effect.text, std::to_string(effect.amount)), x + 7, y, w - 14, h, {38, isHp ? MINT : LAVENDER, true, Align::Center});
         }
-    } else if (effect.kind == "coins") {
-        const float t = easeOut(ms / effect.durationMs * 1.5f), from = sideX(effect.fromSide), to = sideX(effect.toSide);
-        coin(40 + from + (to - from) * t, effectY(125), effect.amount);
+    } else if (effect.kind == "coins" || effect.kind == "item") {
+        // An item and its price pass each other. Without another prophet they only move up or down.
+        const bool isItem = effect.kind == "item", isStill = effect.fromSide == effect.toSide;
+        const float t = easeOut(ms / 750), from = sideX(effect.fromSide), to = sideX(effect.toSide), left = from + (to - from) * t;
+        float start = isItem ? (effect.isAlone ? 260 : 160) : (effect.isAlone ? 125 : 225), end = start;
+        if (isStill && isItem) end = effect.isAlone ? 160 : 260;
+        else if (isStill && !effect.isAlone) end = 100;
+        const float y = effectY(start + (end - start) * t);
+        if (!isItem) coin(40 + left, y, effect.amount);
+        else if (effect.model) drawItemBubble(CARD_LEFT + left, y, CARD_WIDTH, *effect.model);
+    } else if (effect.kind == "purchase") {
+        const float y = effectY(effect.isBought ? 60 : 260);
+        paint_.framed(x - 8, y, 142, 45, 9, ROSE, CREAM, 2);
+        paint_.text(i18n_.game(effect.isBought ? "doBuy" : "doNotBuy"), x, y, 126, 45, {30, CREAM, true, Align::Center});
+    } else if (effect.kind == "removal") {
+        // Lost cards fall away in their places, and offerings rise.
+        const int count = static_cast<int>(effect.models.size());
+        const float t = easeIn(ms / 500);
+        for (int i = 0; i < count && t < 1; ++i) if (effect.models[i]) {
+            const float offset = count <= 3 ? i * CARD_STEP : i * CARD_ROOM / (count - 1);
+            paint_.setAlpha(1 - t);
+            drawItemBubble(sideX(effect.side) + CARD_LEFT, CARD_TOP + offset + (effect.isOffering ? -45 : 45) * t, CARD_WIDTH, *effect.models[i]);
+        }
+        paint_.setAlpha(1.0f);
     } else if (effect.kind == "curse") {
         // It falls, springs up again and lands.
         const float t = ms / 750, top = effectY(80);
         curseCard(effect.curse, t < 0.667f ? top - 75 + 100 * easeOut(t * 1.5f) : top + 25 * (1 - easeIn((t - 0.667f) * 3)));
     } else if (effect.kind == "disease") {
         curseCard(effect.curse, effectY(80) + (effectY(130) - effectY(80)) * easeIn(ms / 750));
+    } else if (effect.kind == "disease-worse") {
+        // The next stage pushes the old one down.
+        const float y = effectY(130), t = ms < effect.delayMs ? 0 : easeOut((ms - effect.delayMs) / 500);
+        if (t < 1) {
+            paint_.setAlpha(1 - t);
+            curseCard(effect.curse, y + h * t);
+        }
+        if (t > 0) {
+            paint_.setAlpha(t);
+            curseCard(effect.curse2, y - h * (1 - t));
+        }
+        paint_.setAlpha(1.0f);
+    } else if (effect.kind == "heaven") {
+        // The curse opens like a gate, with the ascension behind it.
+        const float y = effectY(130), t = ms < effect.delayMs ? 0 : std::min(1.0f, (ms - effect.delayMs) / 750);
+        if (t <= 0) curseCard(effect.curse, y);
+        else {
+            paint_.round(x, y, w, h, radius, RED_BRIGHT);
+            paint_.text(word("upgradeHeaven"), x + 6, y, w - 12, h, {34, ROSE_WHISPER, true, Align::Center});
+            const float half = h / 2 * (1 - t);
+            if (half >= 2) {
+                paint_.round(x, y, w, half, std::min(radius, half / 2), curseGround(effect.curse));
+                paint_.round(x, y + h - half, w, half, std::min(radius, half / 2), curseGround(effect.curse));
+            }
+        }
     } else if (effect.kind == "curses-removed") {
         for (size_t i = 0; i < effect.curses.size(); ++i) {
-            const float t = (ms - i * 300) / 900;
+            const float t = (ms - i * 500) / 1500;
             if (t < 0 || t > 1) continue;
             paint_.setAlpha(1 - easeIn(t));
-            curseCard(effect.curses[i], effectY(130) - 80 * easeIn(t));
+            curseCard(effect.curses[i], effectY(185) - 100 * easeIn(t));
             paint_.setAlpha(1.0f);
         }
     } else if (effect.kind == "guardian") {
-        const float t = ms / effect.durationMs;
-        const bool leaves = effect.move == "leaves";
-        paint_.setAlpha(leaves ? 1 - easeIn(t) : easeOut(t * 2));
-        paint_.setDepth(0.3f + 0.5f * easeOut(t));
-        paint_.standing("guardians/large/" + effect.guardian, x - 8, effectY(55) + (leaves ? 60 * easeIn(t) : 60 * (1 - easeOut(t))), 142, 142, 0);
+        float left = x - 8, y = effectY(55), seen = 1;
+        if (effect.move == "arrives") {
+            const float t = easeOut(ms / 2000);
+            y += 60 * (1 - t);
+            seen = std::min(1.0f, t * 2);
+        } else if (effect.move == "attacks") left -= 150 * (1 - easeOut(ms / 500));
+        else {
+            const float t = easeIn(ms / 1000);
+            y += 60 * t;
+            seen = 1 - t;
+        }
+        paint_.setAlpha(seen);
+        paint_.setDepth(0.3f + 0.5f * seen);
+        paint_.standing("guardians/large/" + effect.guardian, left, y, 142, 142, 0);
         paint_.setAlpha(1.0f);
     } else if (effect.kind == "exchange") {
         // The values before, an arrow, and the values after
@@ -241,8 +315,8 @@ void App::drawEffect(const PlayingEffect& effect) {
             }
         };
         bar(98, effect.before);
-        if (ms > effect.durationMs * 0.25f) paint_.icon("icons/swap", 136, 122, 32, OLIVE_BRIGHT);
-        if (ms > effect.durationMs * 0.5f) bar(152, effect.after);
+        if (ms > effect.durationMs * 0.2f) paint_.icon("icons/swap", 136, 122, 32, OLIVE_BRIGHT);
+        if (ms > effect.durationMs * 0.4f) bar(152, effect.after);
     } else if (effect.kind == "confusion") {
         const float y = effectY(130) + 33 * std::sin(ms / effect.durationMs * -6.2832f);
         paint_.round(x, y, w, h, radius, ORANGE);
@@ -250,7 +324,7 @@ void App::drawEffect(const PlayingEffect& effect) {
         paint_.framed(x + 15, y + 15, w - 30, h - 30, 6, ORANGE, PEACH, 5);
         paint_.text(word("confusion"), x + 5, y, w - 10, h, {36, TEXT, true, Align::Center, PEACH});
     } else if (effect.kind == "redraw") {
-        const float open = easeIn(ms / effect.durationMs * 1.5f), height = 100 * open, y = effectY(105) + (100 - height) / 2;
+        const float open = easeIn(ms / 1000), height = 100 * open, y = effectY(105) + (100 - height) / 2;
         paint_.framed(x, y, w, height, radius, PEACH, ORANGE, 5);
         if (open > 0.4f) paint_.text(word("redraw"), x + 9, effectY(105), w - 18, 100, {32, CREAM, true, Align::Center, ORANGE});
     } else if (effect.kind == "death") {

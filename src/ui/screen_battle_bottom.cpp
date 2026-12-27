@@ -183,8 +183,9 @@ void App::drawHandCard(const HandCard& card, bool isTrade, float x, float y, flo
             paint_.text(label.text, x + 1, y + size, size - 2, labelHeight - 1, {labelHeight, label.color, true, Align::Center});
         }
     }
-    paint_.sprite(card.shown()->imageKey(), x, y, size, size);
-    if (card.fake) paint_.sprite("items/fake", x, y, size, size, 0.5f);
+    paint_.sprite((card.isWaking ? card.model : card.shown())->imageKey(), x, y, size, size);
+    // A dream fades when it ends.
+    if (card.fake && !card.isWaking) paint_.sprite("items/fake", x, y, size, size, 0.5f);
     if (isDisabled) paint_.rect(x, y, size, size, HALF_BLACK);
     if (card.used) {
         const float badge = size * 0.3f;

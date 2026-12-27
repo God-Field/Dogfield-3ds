@@ -21,7 +21,7 @@ BUILD    := build
 ARCH     := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 INCLUDES := -Isrc -Ithird_party -I$(BUILD) -I$(LIBCTRU)/include -I$(PORTLIBS)/include
 DEFINES  := -D__3DS__ -DCURL_STATICLIB
-CXXFLAGS := -O2 -Wall -Wextra -Wno-missing-field-initializers -Wno-psabi -std=c++17 -ffunction-sections -fdata-sections $(ARCH) $(DEFINES) $(INCLUDES)
+CXXFLAGS := -O2 -Wall -Wextra -Wno-missing-field-initializers -Wno-psabi -std=c++20 -ffunction-sections -fdata-sections $(ARCH) $(DEFINES) $(INCLUDES)
 LDFLAGS  := -specs=3dsx.specs $(ARCH) -Wl,-Map,$(BUILD)/$(TARGET).map -Wl,--gc-sections
 LIBS     := -L$(PORTLIBS)/lib -L$(LIBCTRU)/lib -lcitro2d -lcitro3d -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lz -lctru -lm
 
@@ -33,6 +33,7 @@ SRCS := \
 	src/game/decode.cpp \
 	src/game/rules_engine.cpp \
 	src/game/battle_director.cpp \
+	src/game/battle_events.cpp \
 	src/net/config.cpp \
 	src/net/http_client.cpp \
 	src/net/dogfield_backend.cpp \
@@ -68,19 +69,24 @@ cia: $(BUILD)/$(TARGET).cia
 assets:
 	python3 tools/build_assets.py
 
-test:
-	@mkdir -p $(BUILD)
-	g++ -std=c++17 -O2 -Wall -Wextra -Wno-missing-field-initializers -Isrc -Ithird_party \
-		tests/test_core.cpp \
-		src/game/catalog.cpp \
-		src/game/i18n.cpp \
-		src/game/card_summary.cpp \
-		src/game/decode.cpp \
-		src/game/rules_engine.cpp \
-		src/game/battle_director.cpp \
-		src/net/config.cpp \
-		-o $(BUILD)/test_core
+TEST_SRCS := src/game/catalog.cpp src/game/i18n.cpp src/game/card_summary.cpp src/game/decode.cpp src/game/rules_engine.cpp \
+	src/game/battle_director.cpp src/game/battle_events.cpp src/net/config.cpp
+TEST_OBJS := $(patsubst src/%.cpp,$(BUILD)/host/%.o,$(TEST_SRCS))
+TEST_FLAGS := -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -MMD -MP -Isrc -Ithird_party
+
+$(BUILD)/host/%.o: src/%.cpp
+	@mkdir -p $(dir $@)
+	g++ $(TEST_FLAGS) -c $< -o $@
+
+$(BUILD)/test_%: tests/test_%.cpp $(TEST_OBJS)
+	g++ $(TEST_FLAGS) $< $(TEST_OBJS) -o $@
+
+-include $(TEST_OBJS:.o=.d)
+
+# Recorded battles come from tools/record_games.mjs.
+test: $(BUILD)/test_core $(BUILD)/test_replay
 	$(BUILD)/test_core
+	$(BUILD)/test_replay tests/games/games.json
 
 $(BUILD)/card3d.shbin: shaders/card3d.v.pica
 	@mkdir -p $(BUILD)

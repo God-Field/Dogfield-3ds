@@ -6,12 +6,7 @@
 namespace gf {
 
 static constexpr float MS_FAST    = 250.0f;
-static constexpr float MS_NORMAL  = 500.0f;
 static constexpr float MS_SLOW    = 750.0f;
-static constexpr float MS_LONG    = 1000.0f;
-static constexpr float MS_DISPLAY = 1500.0f;
-static constexpr float MS_MESSAGE = 2000.0f;
-static constexpr float MS_DEATH   = 2500.0f;
 
 static constexpr int DISCARD_MODEL_ID   = 1;
 static constexpr int SACRIFICE_MODEL_ID = 2;
@@ -185,32 +180,11 @@ int BattleSession::addEffect(PlayingEffect eff) {
     return eff.key;
 }
 
-PlayingEffect BattleSession::makeEffect(const std::string& kind, Side side, float ms) const {
+PlayingEffect BattleSession::makeEffect(const std::string& kind, Side side) {
     PlayingEffect eff;
     eff.kind = kind;
     eff.side = side;
-    eff.durationMs = paced(ms);
     return eff;
-}
-
-void BattleSession::showCoins(Side from, Side to, int amount, float ms) {
-    PlayingEffect eff = makeEffect("coins", to, ms);
-    eff.fromSide = from;
-    eff.toSide = to;
-    eff.amount = amount;
-    addEffect(eff);
-}
-
-void BattleSession::removeEffect(int key) {
-    effects_.erase(std::remove_if(effects_.begin(), effects_.end(), [key](const PlayingEffect& e) {
-        return e.key == key;
-    }), effects_.end());
-}
-
-// Cards the player picked are already on the board; the replay shows them again.
-void BattleSession::clearOwnPreview(Side side) {
-    const auto& badge = board_.badges[(int)side];
-    if (self() && badge && badge->fighterId == self()->id) board_.cards[(int)side].clear();
 }
 
 void BattleSession::receive(const GameState& gs) {
@@ -252,13 +226,7 @@ void BattleSession::receive(const GameState& gs) {
                 }
             }
             if (isJoining) continue;
-            Fighter f;
-            f.id = ps.id;
-            f.userId = ps.userId;
-            f.name = ps.name;
-            f.alias = (!selfUserId_.empty() && ps.userId != selfUserId_) ? ps.alias : "";
-            f.team = ps.team;
-            f.isBot = ps.isBot;
+            Fighter f = makeFighter(ps);
             f.stats = {rules_.startingHp, rules_.startingMp, rules_.startingCp};
             fighters_.push_back(std::move(f));
         }
@@ -267,9 +235,48 @@ void BattleSession::receive(const GameState& gs) {
     enqueueSnapshot(gs);
 }
 
+Fighter BattleSession::makeFighter(const PlayerStatus& player) const {
+    Fighter fighter;
+    fighter.id = player.id;
+    fighter.userId = player.userId;
+    fighter.name = player.name;
+    if (!selfUserId_.empty() && player.userId != selfUserId_) fighter.alias = player.alias;
+    fighter.team = player.team;
+    fighter.isBot = player.isBot;
+    return fighter;
+}
+
+void BattleSession::loadHand(const std::vector<ItemSlot>& slots) {
+    hand_.clear();
+    for (const auto& slot : slots) {
+        HandCard card;
+        card.key = nextKey_++;
+        if (slot.modelId > 0) {
+            card.fill(slot, catalog_);
+            card.cover = CardCover::None;
+        }
+        hand_.push_back(card);
+    }
+    arrangeHand();
+}
+
+void BattleSession::endBattle() {
+    isOver_ = true;
+    stopCommand();
+    board_.isOver = true;
+    board_.winnerIds.clear();
+    // Dead members of a winning team win too.
+    const auto alive = aliveFighters();
+    if (alive.empty()) return;
+    for (const auto& fighter : fighters_) {
+        if (fighter.id == alive[0]->id || (alive[0]->team != 0 && fighter.team == alive[0]->team)) board_.winnerIds.push_back(fighter.id);
+    }
+}
+
+/** Shows a battle that is already going on. */
 void BattleSession::loadImmediate(const GameState& gs) {
     steps_.clear();
-    pendingSnapshots_.clear();
+    events_.clear();
     effects_.clear();
     isPlaying_ = false;
     turnTimerActive_ = false;
@@ -279,725 +286,54 @@ void BattleSession::loadImmediate(const GameState& gs) {
     doomLimit_ = gs.tiebreakGF;
     doomCount_ = gs.gf;
     hasStarted_ = true;
-    isOver_ = gs.isOver;
+    isOver_ = false;
 
     fighters_.clear();
-    for (const auto& ps : gs.players) {
-        Fighter f;
-        f.id = ps.id;
-        f.userId = ps.userId;
-        f.name = ps.name;
-        f.alias = (!selfUserId_.empty() && ps.userId != selfUserId_) ? ps.alias : "";
-        f.team = ps.team;
-        f.isBot = ps.isBot;
-        f.loadFromStatus(ps, catalog_, rules_);
+    const PlayerStatus* own = nullptr;
+    for (const auto& player : gs.players) {
+        Fighter fighter = makeFighter(player);
+        fighter.loadFromStatus(player, catalog_, rules_);
         if (gs.isOver && isDuel_) {
-            f.rating = ps.rating;
-            f.ratingGain = ps.ratingGain;
-            f.hasRating = true;
+            fighter.rating = player.rating;
+            fighter.ratingGain = player.ratingGain;
+            fighter.hasRating = true;
         }
-        fighters_.push_back(std::move(f));
+        if (!selfUserId_.empty() && player.userId == selfUserId_) own = &player;
+        fighters_.push_back(std::move(fighter));
     }
-
-    if (const auto* s = self()) {
-        for (const auto& ps : gs.players) {
-            if (ps.id == s->id) {
-                hand_.clear();
-                for (const auto& slot : ps.items) {
-                    HandCard hc;
-                    hc.key = nextKey_++;
-                    hc.fill(slot, catalog_);
-                    if (slot.modelId > 0) hc.cover = CardCover::None;
-                    hand_.push_back(hc);
-                }
-                arrangeHand();
-                break;
-            }
+    fogCover_ = CoverState::Off;
+    if (own) {
+        const Fighter* fighter = self();
+        if (fighter->hasCurse("fog") && !fighter->dead && !gs.isOver) {
+            fogCover_ = CoverState::On;
+            for (auto& other : fighters_) if (!other.dead && other.isEnemyOf(*fighter)) other.fog = FogState::Closed;
         }
-        bool hasFog = s->hasCurse("fog") && !s->dead;
-        fogCover_ = hasFog ? CoverState::On : CoverState::Off;
-        for (auto& f : fighters_) {
-            if (f.isEnemyOf(*s) && hasFog) f.fog = FogState::Closed;
-        }
+        loadHand(own->items);
     }
-
     darknessCover_ = isLastJudgment() ? CoverState::On : CoverState::Off;
     board_.clear();
+    if (gs.isOver) return endBattle();
 
-    if (gs.isOver) {
-        board_.isOver = true;
-        auto alive = aliveFighters();
-        if (!alive.empty()) {
-            int winTeam = alive[0]->team;
-            for (const auto& f : fighters_) {
-                if ((winTeam == 0 && f.id == alive[0]->id) || (winTeam != 0 && f.team == winTeam)) {
-                    board_.winnerIds.push_back(f.id);
-                }
+    if (gs.attack) {
+        loadAttack(*gs.attack);
+        if (gs.attack->targetPlayerId > 0) {
+            pointAt(gs.attack->targetPlayerId);
+            if (gs.attack->buyingItemModelId > 0) {
+                addCard(board_.targetSide(), nullptr);
+                addCard(board_.targetSide(), catalog_.findById(gs.attack->buyingItemModelId)).animT = 1.0f;
             }
         }
-        return;
-    }
-
-    if (gs.attackTurnPlayerId > 0) {
-        Side atkSide = board_.attackSide();
-        board_.badges[(int)atkSide] = BoardBadge{gs.attackTurnPlayerId, CardCover::None};
-    }
-
-    if (gs.attack.has_value()) {
-        const auto& cmd = *gs.attack;
-        board_.clear();
-        board_.isReversed = cmd.reversed;
-        Side atkSide = board_.attackSide();
-        board_.badges[(int)atkSide] = BoardBadge{cmd.playerId, CardCover::None};
-        board_.guardian = cmd.guardian;
-        if (!cmd.guardian.empty()) {
-            board_.cards[(int)atkSide].push_back(BoardCard{nextKey_++, nullptr});
-            if (cmd.itemModelIds.size() == 1) board_.cards[(int)atkSide].push_back(BoardCard{nextKey_++, nullptr});
-        }
-        std::vector<const ItemDefinition*> models;
-        for (int mid : cmd.itemModelIds) {
-            const auto* m = catalog_.findById(mid);
-            if (!m) continue;
-            models.push_back(m);
-            BoardCard bc;
-            bc.key = nextKey_++;
-            bc.model = m;
-            bc.damage = cmd.attack;
-            bc.hitRate = cmd.hitRate;
-            bc.mpBoost = cmd.mp;
-            bc.cpTaken = cmd.cp;
-            bc.animT = 1.0f;
-            board_.cards[(int)atkSide].push_back(bc);
-        }
-        board_.attackPanel = makeAttackPanel(models, false, cmd.attack, cmd.hitRate);
-        if (cmd.targetPlayerId > 0) {
-            Side tgtSide = board_.targetSide();
-            if (cmd.targetPlayerId == cmd.playerId) {
-                board_.target = atkSide;
-            } else {
-                board_.badges[(int)tgtSide] = BoardBadge{cmd.targetPlayerId, CardCover::None};
-                board_.target = tgtSide;
-            }
-            if (cmd.buyingItemModelId > 0) {
-                board_.cards[(int)tgtSide].push_back(BoardCard{nextKey_++, nullptr});
-                BoardCard bc;
-                bc.key = nextKey_++;
-                bc.model = catalog_.findById(cmd.buyingItemModelId);
-                bc.animT = 1.0f;
-                board_.cards[(int)tgtSide].push_back(bc);
-            }
-        }
-    }
-
+    } else if (gs.attackTurnPlayerId > 0) setBadge(board_.attackSide(), gs.attackTurnPlayerId);
     startTurn();
 }
 
 void BattleSession::enqueueSnapshot(const GameState& gs) {
-    pendingSnapshots_.push_back(gs);
-    if (!isPlaying_) {
-        stopCommand();
-        turnTimerActive_ = false;
-        isPlaying_ = true;
-        GameState next = std::move(pendingSnapshots_.front());
-        pendingSnapshots_.pop_front();
-        for (const auto& ev : next.events) enqueueEvent(ev);
-        steps_.push_back({0.0f, [this, isOver = next.isOver, gsCopy = next]() {
-            if (pendingSnapshots_.empty()) {
-                isPlaying_ = false;
-                if (!isOver) startTurn();
-            } else {
-                GameState n2 = std::move(pendingSnapshots_.front());
-                pendingSnapshots_.pop_front();
-                for (const auto& ev : n2.events) enqueueEvent(ev);
-                steps_.push_back({0.0f, [this, isOver2 = n2.isOver]() {
-                    isPlaying_ = false;
-                    if (!isOver2) startTurn();
-                }});
-            }
-        }});
-    }
-}
-
-void BattleSession::enqueueEvent(const BattleEvent& ev) {
-    const std::string& act = ev.action;
-
-    if (act == "startGame") {
-        steps_.push_back({MS_NORMAL, [this, ev]() {
-            pushSound("start-game");
-            doomCount_ = 0;
-            board_.banner = "opening";
-            if (self()) {
-                hand_.clear();
-                int count = rules_.initialItems;
-                if (ev.raw.contains("itemCount") && ev.raw["itemCount"].is_number_integer()) {
-                    count = ev.raw["itemCount"].get<int>();
-                }
-                for (int i = 0; i < count; ++i) {
-                    HandCard hc;
-                    hc.key = nextKey_++;
-                    hc.cover = CardCover::Closed;
-                    hand_.push_back(hc);
-                }
-            }
-            hasStarted_ = true;
-        }});
-        steps_.push_back({MS_DISPLAY, []() {}});
-    } else if (act == "gift") {
-        steps_.push_back({0.0f, [this, ev]() {
-            const auto* s = self();
-            int pid = ev.playerId == 0 ? (board_.affectedSide() == board_.attackSide() ? board_.badges[(int)board_.attackSide()]->fighterId : board_.badges[(int)board_.targetSide()]->fighterId) : ev.playerId;
-            if (!s || pid != s->id || !ev.item.has_value()) return;
-            for (auto& hc : hand_) {
-                if (!hc.model) {
-                    hc.fill(*ev.item, catalog_);
-                    hc.cover = CardCover::Opening;
-                    pushSound("gift");
-                    break;
-                }
-            }
-        }});
-        steps_.push_back({MS_FAST, [this]() {
-            bool hasEmpty = false;
-            for (auto& hc : hand_) {
-                if (hc.cover == CardCover::Opening) hc.cover = CardCover::None;
-                if (!hc.model) hasEmpty = true;
-            }
-            if (!hasEmpty) arrangeHand();
-        }});
-    } else if (act == "advanceGF") {
-        steps_.push_back({MS_NORMAL, [this, ev]() {
-            board_.clear();
-            doomCount_++;
-            if (doomLimit_.has_value() && doomCount_ == *doomLimit_) {
-                pushSound("tiebreak");
-                board_.banner = "apocalypse";
-                darknessCover_ = CoverState::On;
-            }
-        }});
-        steps_.push_back({MS_NORMAL, [this, ev]() {
-            if (board_.banner == "apocalypse") board_.clear();
-            Side atkSide = board_.attackSide();
-            board_.badges[(int)atkSide] = BoardBadge{ev.playerId, CardCover::None};
-            if (auto* f = findFighter(ev.playerId)) {
-                if (f->confusionCount > 0) {
-                    pushSound("confusion");
-                    PlayingEffect eff;
-                    eff.kind = "confusion";
-                    eff.durationMs = paced(4 * MS_FAST);
-                    addEffect(eff);
-                } else {
-                    if (!self() || f->id != self()->id) pushSound("turn-player");
-                }
-            }
-        }});
-    } else if (act == "useAttackItems") {
-        if (ev.items.empty()) {
-            steps_.push_back({MS_NORMAL, [this]() {
-                pushSound("use-no-items");
-                board_.attackPanel = makeAttackPanel({});
-                auto atkBadge = board_.badges[(int)board_.attackSide()];
-                if (atkBadge) {
-                    if (auto* f = findFighter(atkBadge->fighterId)) {
-                        if (self() && f->id == self()->id && f->confusionCount > 0) {
-                            HandCard hc;
-                            hc.key = nextKey_++;
-                            hand_.push_back(hc);
-                        }
-                        if (f->confusionCount > 0) f->confusionCount--;
-                    }
-                }
-            }});
-        } else {
-            for (size_t i = 0; i < ev.items.size(); ++i) {
-                ItemSlot slot = ev.items[i];
-                steps_.push_back({MS_NORMAL, [this, slot, i, evItems = ev.items]() {
-                    size_t total = evItems.size();
-                    pushSound("select-item");
-                    const auto* m = catalog_.findById(slot.shownModelId());
-                    Side atkSide = board_.attackSide();
-                    if (i == 0) clearOwnPreview(atkSide);
-                    BoardCard bc;
-                    bc.key = nextKey_++;
-                    bc.model = m;
-                    bc.disguised = slot.isDisguised();
-                    board_.cards[(int)atkSide].push_back(bc);
-                    std::vector<const ItemDefinition*> models;
-                    for (const auto& c : board_.cards[(int)atkSide]) {
-                        if (c.model) models.push_back(c.model);
-                    }
-                    board_.attackPanel = makeAttackPanel(models);
-                    if (i + 1 == total) {
-                        auto atkBadge = board_.badges[(int)atkSide];
-                        if (atkBadge) {
-                            if (auto* f = findFighter(atkBadge->fighterId)) {
-                                int mpCost = calculateMpCost(models);
-                                changeMp(f->stats.hp, f->stats.mp, -mpCost, rules_);
-                                if (models[0]->ability == "atkBy2xMP") {
-                                    int atkVal = rules_.mpAttackMultiplier * f->stats.mp;
-                                    f->stats.mp = 0;
-                                    board_.attackPanel = makeAttackPanel(models, false, atkVal);
-                                    pushSound("atk-by-2x-mp");
-                                }
-                                if (f->confusionCount > 0) f->confusionCount--;
-                                if (self() && f->id == self()->id) {
-                                    for (const auto& evSlot : evItems) {
-                                        for (auto& hc : hand_) {
-                                            if ((evSlot.id > 0 && hc.id == evSlot.id) ||
-                                                (evSlot.id == 0 && hc.model && hc.model->id == evSlot.modelId)) {
-                                                hc.isChosen = true;
-                                                break;
-                                            }
-                                        }
-                                    }
-                                    settleHand(evItems[0].id);
-                                    arrangeHand();
-                                }
-                            }
-                        }
-                    }
-                }});
-            }
-        }
-    } else if (act == "useDefenseItems") {
-        if (ev.items.empty()) {
-            steps_.push_back({MS_NORMAL, [this]() {
-                pushSound("use-no-items");
-                if (board_.attackPanel.has_value()) {
-                    board_.defensePanel = makeDefensePanel({}, *board_.attackPanel);
-                }
-            }});
-        } else {
-            for (size_t i = 0; i < ev.items.size(); ++i) {
-                steps_.push_back({MS_NORMAL, [this, slot = ev.items[i], i]() {
-                    pushSound("select-item");
-                    const auto* m = catalog_.findById(slot.shownModelId());
-                    Side defSide = board_.affectedSide();
-                    if (i == 0) clearOwnPreview(defSide);
-                    BoardCard bc;
-                    bc.key = nextKey_++;
-                    bc.model = m;
-                    bc.disguised = slot.isDisguised();
-                    board_.cards[(int)defSide].push_back(bc);
-                    if (m && m->ability == "filterAtkElement" && board_.attackPanel.has_value()) {
-                        board_.attackPanel->isFiltered = true;
-                    } else if (board_.attackPanel.has_value()) {
-                        std::vector<const ItemDefinition*> defs;
-                        for (const auto& c : board_.cards[(int)defSide]) {
-                            if (c.model && c.model->ability != "filterAtkElement") defs.push_back(c.model);
-                        }
-                        board_.defensePanel = makeDefensePanel(defs, *board_.attackPanel);
-                    }
-                }});
-            }
-            steps_.push_back({0.0f, [this, ev]() {
-                std::vector<const ItemDefinition*> models;
-                for (const auto& slot : ev.items) {
-                    if (const auto* m = catalog_.findById(slot.shownModelId())) models.push_back(m);
-                }
-                auto badge = board_.badges[(int)board_.affectedSide()];
-                if (badge) {
-                    if (auto* f = findFighter(badge->fighterId)) {
-                        changeMp(f->stats.hp, f->stats.mp, -calculateMpCost(models), rules_);
-                        f->addUsedMiracles(ev.items, catalog_);
-                    }
-                }
-            }});
-        }
-    } else if (act == "setTargetPlayer") {
-        steps_.push_back({MS_NORMAL, [this, ev]() {
-            Side atkSide = board_.attackSide();
-            Side tgtSide = board_.targetSide();
-            int atkId = board_.badges[(int)atkSide] ? board_.badges[(int)atkSide]->fighterId : 0;
-            int pid = ev.playerId == 0 ? atkId : ev.playerId;
-            if (pid == atkId) {
-                board_.target = atkSide;
-            } else {
-                board_.badges[(int)tgtSide] = BoardBadge{pid, CardCover::None};
-                board_.target = tgtSide;
-            }
-            if (!self() || pid != self()->id) pushSound("target-player");
-        }});
-    } else if (act == "hit" || act == "miss") {
-        steps_.push_back({MS_FAST + MS_SLOW, [this, act, ev]() {
-            Side tgtSide = board_.targetSide();
-            if (ev.playerId > 0) {
-                Side atkSide = board_.attackSide();
-                int atkId = board_.badges[(int)atkSide] ? board_.badges[(int)atkSide]->fighterId : 0;
-                if (ev.playerId == atkId) board_.target = atkSide;
-                else {
-                    board_.badges[(int)tgtSide] = BoardBadge{ev.playerId, CardCover::None};
-                    board_.target = tgtSide;
-                }
-            }
-            pushSound(act == "hit" ? "hit" : "miss");
-            PlayingEffect eff;
-            eff.kind = "outcome";
-            eff.text = act;
-            eff.durationMs = paced(MS_FAST + MS_SLOW);
-            addEffect(eff);
-        }});
-    } else if (act == "pray" || act == "block" || act == "safe" || act == "bounce" || act == "reflect" || act == "canNotBuy") {
-        steps_.push_back({MS_NORMAL + MS_FAST, [this, act, ev]() {
-            std::string word = act;
-            if (act == "canNotBuy") word = "poor";
-            pushSound(word == "poor" ? "poor" : word);
-            PlayingEffect eff;
-            eff.kind = "word";
-            eff.text = word;
-            eff.side = (act == "pray") ? Side::Left : board_.affectedSide();
-            eff.durationMs = paced(MS_FAST + MS_SLOW);
-            addEffect(eff);
-            if (act == "bounce" || act == "reflect") {
-                board_.isReversed = !board_.isReversed;
-                board_.target.reset();
-                board_.guardian.clear();
-                board_.flash.reset();
-            }
-        }});
-    } else if (act == "dealDamage" || act == "dealDarkDamage") {
-        steps_.push_back({MS_LONG, [this, act, ev]() {
-            bool isDark = (act == "dealDarkDamage");
-            pushSound(isDark ? "deal-dark-damage" : "deal-damage");
-            Side s = board_.affectedSide();
-            int pid = ev.playerId > 0 ? ev.playerId : (board_.badges[(int)s] ? board_.badges[(int)s]->fighterId : 0);
-            int dmg = ev.damage;
-            if (auto* f = findFighter(pid)) {
-                if (isDark) dmg = f->stats.hp;
-                f->stats.hp = changeHp(f->stats.hp, -dmg, rules_);
-            }
-            PlayingEffect eff;
-            eff.kind = "damage";
-            eff.amount = dmg;
-            eff.isDark = isDark;
-            eff.side = s;
-            eff.durationMs = paced(isDark ? 1750.0f : 1000.0f);
-            addEffect(eff);
-        }});
-    } else if (act == "boostHP" || act == "boostMP" || act == "boostCP") {
-        steps_.push_back({MS_LONG, [this, act, ev]() {
-            std::string stat = act == "boostHP" ? "hp" : (act == "boostMP" ? "mp" : "cp");
-            int val = act == "boostHP" ? ev.hp : (act == "boostMP" ? ev.mp : ev.cp);
-            pushSound("boost-" + stat);
-            Side s = board_.affectedSide();
-            int pid = ev.playerId > 0 ? ev.playerId : (board_.badges[(int)s] ? board_.badges[(int)s]->fighterId : 0);
-            if (auto* f = findFighter(pid)) {
-                if (stat == "hp") f->stats.hp = changeHp(f->stats.hp, val, rules_);
-                else if (stat == "mp") changeMp(f->stats.hp, f->stats.mp, val, rules_);
-                else changeCp(f->stats.hp, f->stats.mp, f->stats.cp, val, rules_);
-            }
-            PlayingEffect eff;
-            eff.kind = "stat";
-            eff.text = stat;
-            eff.amount = val;
-            eff.side = s;
-            eff.durationMs = paced(MS_LONG);
-            addEffect(eff);
-        }});
-    } else if (act == "setHPOfEverybody") {
-        steps_.push_back({0.0f, [this, ev]() {
-            for (auto& f : fighters_) if (!f.dead) f.stats.hp = ev.hp;
-        }});
-    } else if (act == "boostCPOfEverybody") {
-        steps_.push_back({MS_LONG, [this, ev]() {
-            pushSound("boost-cp");
-            for (auto& f : fighters_) if (!f.dead) changeCp(f.stats.hp, f.stats.mp, f.stats.cp, ev.cp, rules_);
-        }});
-    } else if (act == "collectCPOfEverybody") {
-        steps_.push_back({0.0f, [this, ev]() {
-            int sum = 0;
-            for (auto& f : fighters_) if (!f.dead) { sum += f.stats.cp; f.stats.cp = 0; }
-            if (auto* f = findFighter(ev.playerId)) changeCp(f->stats.hp, f->stats.mp, f->stats.cp, sum, rules_);
-        }});
-    } else if (act == "takeCP") {
-        steps_.push_back({MS_LONG, [this, ev]() {
-            pushSound("move-cp");
-            auto tgtB = board_.badges[(int)board_.targetSide()];
-            auto atkB = board_.badges[(int)board_.attackSide()];
-            if (tgtB) if (auto* f = findFighter(tgtB->fighterId)) changeCp(f->stats.hp, f->stats.mp, f->stats.cp, -ev.cp, rules_);
-            if (atkB) if (auto* f = findFighter(atkB->fighterId)) changeCp(f->stats.hp, f->stats.mp, f->stats.cp, ev.cp, rules_);
-            showCoins(board_.targetSide(), board_.attackSide(), ev.cp, MS_LONG);
-        }});
-    } else if (act == "exchange") {
-        steps_.push_back({MS_DISPLAY, [this, ev]() {
-            pushSound("exchange");
-            auto atkB = board_.badges[(int)board_.attackSide()];
-            if (atkB) {
-                if (auto* f = findFighter(atkB->fighterId)) {
-                    PlayingEffect eff = makeEffect("exchange", board_.attackSide(), MS_DISPLAY);
-                    eff.team = f->team;
-                    eff.before = f->stats;
-                    f->stats = {ev.hp, ev.mp, ev.cp};
-                    eff.after = f->stats;
-                    addEffect(eff);
-                }
-            }
-        }});
-    } else if (act == "addCurse") {
-        steps_.push_back({MS_NORMAL + MS_LONG, [this, ev]() {
-            pushSound("add-curse");
-            Side s = board_.affectedSide();
-            int pid = board_.badges[(int)s] ? board_.badges[(int)s]->fighterId : 0;
-            if (auto* f = findFighter(pid)) {
-                f->addCurse(ev.curse, rules_);
-                if (ev.curse == "fog" && self() && f->id == self()->id && !f->dead) {
-                    fogCover_ = CoverState::On;
-                    for (auto& other : fighters_) {
-                        if (other.isEnemyOf(*f)) other.fog = FogState::Closed;
-                    }
-                }
-            }
-            PlayingEffect eff;
-            eff.kind = "curse";
-            eff.curse = ev.curse;
-            eff.side = s;
-            eff.durationMs = paced(MS_NORMAL + MS_LONG);
-            addEffect(eff);
-        }});
-    } else if (act == "setCurseOfEverybody") {
-        steps_.push_back({0.0f, [this, ev]() {
-            for (auto& f : fighters_) {
-                if (!f.dead) f.addCurse(ev.curse, rules_);
-            }
-            if (ev.curse == "fog" && self() && !self()->dead) {
-                fogCover_ = CoverState::On;
-                for (auto& other : fighters_) {
-                    if (other.isEnemyOf(*self())) other.fog = FogState::Closed;
-                }
-            }
-        }});
-    } else if (act == "removeCurses") {
-        steps_.push_back({MS_DISPLAY, [this, ev]() {
-            pushSound("remove-curses");
-            Side s = board_.affectedSide();
-            int pid = board_.badges[(int)s] ? board_.badges[(int)s]->fighterId : 0;
-            if (auto* f = findFighter(pid)) {
-                for (const auto& c : ev.curses) f->removeCurse(c);
-                if (self() && f->id == self()->id) {
-                    if (std::find(ev.curses.begin(), ev.curses.end(), "fog") != ev.curses.end()) {
-                        fogCover_ = CoverState::Off;
-                        for (auto& other : fighters_) other.fog = FogState::Clear;
-                    }
-                    if (std::find(ev.curses.begin(), ev.curses.end(), "dream") != ev.curses.end()) {
-                        for (auto& hc : hand_) hc.fake = nullptr;
-                    }
-                }
-            }
-            PlayingEffect eff = makeEffect("curses-removed", s, MS_DISPLAY);
-            eff.curses = ev.curses;
-            addEffect(eff);
-        }});
-    } else if (act == "disease" || act == "upgradeDisease") {
-        steps_.push_back({MS_SLOW, [this, act, ev]() {
-            pushSound(act == "disease" ? "disease" : "upgrade-disease");
-            int pid = ev.playerId > 0 ? ev.playerId : (board_.badges[(int)board_.affectedSide()] ? board_.badges[(int)board_.affectedSide()]->fighterId : 0);
-            if (auto* f = findFighter(pid)) {
-                if (act == "upgradeDisease" && !ev.curse.empty()) f->addCurse(ev.curse, rules_);
-                PlayingEffect eff = makeEffect("disease", board_.affectedSide(), MS_SLOW);
-                eff.curse = f->disease(rules_);
-                if (!eff.curse.empty()) addEffect(eff);
-            }
-        }});
-    } else if (act == "setGuardian" || act == "removeGuardian" || act == "setGuardianOfEverybody") {
-        steps_.push_back({MS_LONG, [this, act, ev]() {
-            if (act == "setGuardian") {
-                pushSound("set-guardian");
-                Side s = board_.affectedSide();
-                int pid = board_.badges[(int)s] ? board_.badges[(int)s]->fighterId : 0;
-                if (auto* f = findFighter(pid)) f->guardian = ev.guardian;
-                PlayingEffect eff = makeEffect("guardian", s, MS_LONG);
-                eff.guardian = ev.guardian;
-                eff.move = "arrives";
-                addEffect(eff);
-            } else if (act == "removeGuardian") {
-                pushSound("remove-guardian");
-                int pid = ev.playerId > 0 ? ev.playerId : (board_.badges[(int)board_.affectedSide()] ? board_.badges[(int)board_.affectedSide()]->fighterId : 0);
-                if (auto* f = findFighter(pid)) {
-                    PlayingEffect eff = makeEffect("guardian", board_.affectedSide(), MS_LONG);
-                    eff.guardian = f->guardian;
-                    eff.move = "leaves";
-                    if (!eff.guardian.empty()) addEffect(eff);
-                    f->guardian.clear();
-                }
-            } else {
-                size_t idx = 0;
-                for (auto& f : fighters_) {
-                    if (!f.dead && idx < ev.guardians.size()) f.guardian = ev.guardians[idx++];
-                }
-            }
-        }});
-    } else if (act == "die") {
-        steps_.push_back({MS_DEATH, [this, ev]() {
-            pushSound("die");
-            Side s = board_.affectedSide();
-            int pid = ev.playerId > 0 ? ev.playerId : (board_.badges[(int)s] ? board_.badges[(int)s]->fighterId : 0);
-            if (auto* f = findFighter(pid)) {
-                f->dead = true;
-                f->confusionCount = 0;
-                if (self() && f->id == self()->id) {
-                    fogCover_ = CoverState::Off;
-                    for (auto& other : fighters_) other.fog = FogState::Clear;
-                }
-            }
-            PlayingEffect eff;
-            eff.kind = "death";
-            eff.side = s;
-            eff.durationMs = paced(MS_DEATH);
-            addEffect(eff);
-        }});
-    } else if (act == "endGame") {
-        steps_.push_back({MS_NORMAL, [this]() {
-            board_.clear();
-            fogCover_ = CoverState::Off;
-            for (auto& f : fighters_) {
-                f.confusionCount = 0;
-                f.fog = FogState::Clear;
-            }
-            auto alive = aliveFighters();
-            pushSound(alive.empty() ? "draw-game" : "win-game");
-            isOver_ = true;
-            board_.isOver = true;
-            if (!alive.empty()) {
-                int winTeam = alive[0]->team;
-                for (const auto& f : fighters_) {
-                    if ((winTeam == 0 && f.id == alive[0]->id) || (winTeam != 0 && f.team == winTeam)) {
-                        board_.winnerIds.push_back(f.id);
-                    }
-                }
-            }
-            stopCommand();
-        }});
-    } else if (act == "discard" || act == "sacrifice") {
-        steps_.push_back({MS_NORMAL, [this, act]() {
-            pushSound(act == "sacrifice" ? "sacrifice" : "remove-items");
-            Side atkSide = board_.attackSide();
-            if (board_.cards[(int)atkSide].size() > 1) {
-                board_.cards[(int)atkSide].resize(1);
-            }
-        }});
-    } else if (act == "buy" || act == "setBought" || act == "sell" || act == "addItem" || act == "removeItems" || act == "removeUsedMiracles" || act == "replaceItems" || act == "removeSomething" || act == "phenomenon" || act == "attackByGuardian" || act == "attackDyingly" || act == "useDevilItem" || act == "revive" || act == "attractDanger" || act == "nextAttack" || act == "syncPlayer" || act == "join" || act == "leave") {
-        steps_.push_back({MS_NORMAL, [this, act, ev]() {
-            if (act == "buy" && ev.item.has_value()) {
-                pushSound("show-removed-item");
-                Side s = board_.affectedSide();
-                board_.clearSide(s);
-                board_.cards[(int)s].push_back(BoardCard{nextKey_++, nullptr});
-                board_.cards[(int)s].push_back(BoardCard{nextKey_++, catalog_.findById(ev.item->shownModelId())});
-            } else if (act == "setBought") {
-                pushSound("buy");
-                board_.guardian.clear();
-                board_.cards[(int)board_.attackSide()].clear();
-                if (ev.bought && ev.item.has_value()) {
-                    const auto* m = catalog_.findById(ev.item->shownModelId());
-                    int price = m ? m->price : 0;
-                    auto atkB = board_.badges[(int)board_.attackSide()];
-                    auto tgtB = board_.badges[(int)board_.affectedSide()];
-                    if (atkB) if (auto* f = findFighter(atkB->fighterId)) changeCp(f->stats.hp, f->stats.mp, f->stats.cp, -price, rules_);
-                    if (tgtB) if (auto* f = findFighter(tgtB->fighterId)) changeCp(f->stats.hp, f->stats.mp, f->stats.cp, price, rules_);
-                    showCoins(board_.attackSide(), board_.affectedSide(), price, MS_NORMAL);
-                }
-            } else if (act == "sell" && ev.item.has_value()) {
-                pushSound("move-cp");
-                const auto* m = catalog_.findById(ev.item->shownModelId());
-                int price = m ? m->price : 0;
-                auto atkB = board_.badges[(int)board_.attackSide()];
-                auto tgtB = board_.badges[(int)board_.affectedSide()];
-                if (tgtB) if (auto* f = findFighter(tgtB->fighterId)) changeCp(f->stats.hp, f->stats.mp, f->stats.cp, -price, rules_);
-                if (atkB) if (auto* f = findFighter(atkB->fighterId)) changeCp(f->stats.hp, f->stats.mp, f->stats.cp, price, rules_);
-                showCoins(board_.affectedSide(), board_.attackSide(), price, MS_NORMAL);
-            } else if (act == "addItem" && ev.item.has_value()) {
-                pushSound("add-item");
-                board_.guardian.clear();
-                board_.cards[(int)board_.attackSide()].clear();
-                auto atkB = board_.badges[(int)board_.attackSide()];
-                if (atkB && self() && atkB->fighterId == self()->id) {
-                    HandCard hc;
-                    hc.key = nextKey_++;
-                    hc.fill(*ev.item, catalog_);
-                    hc.cover = CardCover::None;
-                    hand_.push_back(hc);
-                    arrangeHand();
-                }
-            } else if (act == "removeItems" || act == "removeUsedMiracles" || act == "removeSomething") {
-                pushSound("remove-items");
-                Side s = board_.affectedSide();
-                board_.clearSide(s);
-                if (auto tgtB = board_.badges[(int)s]) {
-                    if (auto* f = findFighter(tgtB->fighterId)) {
-                        if (act == "removeUsedMiracles") f->removeUsedMiracles(ev.items, catalog_);
-                        if (self() && f->id == self()->id) {
-                            for (const auto& sl : ev.items) {
-                                hand_.erase(std::remove_if(hand_.begin(), hand_.end(), [&](const HandCard& hc) {
-                                    return hc.id == sl.id;
-                                }), hand_.end());
-                            }
-                            arrangeHand(true);
-                        }
-                    }
-                }
-            } else if (act == "phenomenon") {
-                pushSound("phenomenon");
-                board_.cards[(int)board_.attackSide()].push_back(BoardCard{nextKey_++, catalog_.findById(ev.itemModelId)});
-            } else if (act == "attackByGuardian" && ev.attack.has_value()) {
-                pushSound("attack-by-guardian");
-                board_.clear();
-                Side atkSide = board_.attackSide();
-                board_.badges[(int)atkSide] = BoardBadge{ev.attack->playerId, CardCover::None};
-                board_.guardian = ev.attack->guardian;
-                std::vector<const ItemDefinition*> models;
-                for (int mid : ev.attack->itemModelIds) {
-                    const auto* m = catalog_.findById(mid);
-                    if (m) {
-                        models.push_back(m);
-                        board_.cards[(int)atkSide].push_back(BoardCard{nextKey_++, m});
-                    }
-                }
-                board_.attackPanel = makeAttackPanel(models, false, ev.attack->attack, ev.attack->hitRate);
-            } else if (act == "attackDyingly" && ev.attack.has_value() && ev.item.has_value()) {
-                pushSound("attack-dyingly");
-                board_.clear();
-                Side atkSide = board_.attackSide();
-                board_.badges[(int)atkSide] = BoardBadge{ev.attack->playerId, CardCover::None};
-                const auto* m = catalog_.findById(ev.item->shownModelId());
-                if (m) {
-                    board_.cards[(int)atkSide].push_back(BoardCard{nextKey_++, m});
-                    board_.attackPanel = makeAttackPanel({m}, false, ev.attack->attack, ev.attack->hitRate);
-                }
-            } else if (act == "useDevilItem" && ev.item.has_value()) {
-                pushSound("devil-to-deal-damage-1");
-                board_.clear();
-                board_.badges[(int)Side::Right] = BoardBadge{ev.playerId, CardCover::None};
-                board_.cards[(int)Side::Right].push_back(BoardCard{nextKey_++, catalog_.findById(ev.item->shownModelId())});
-            } else if (act == "revive" && ev.item.has_value()) {
-                pushSound("revive");
-                Side s = board_.affectedSide();
-                board_.clearSide(s);
-                board_.cards[(int)s].push_back(BoardCard{nextKey_++, catalog_.findById(ev.item->shownModelId())});
-            } else if (act == "attractDanger" && ev.item.has_value()) {
-                pushSound("attract-danger");
-                Side s = board_.affectedSide();
-                board_.cards[(int)s].push_back(BoardCard{nextKey_++, catalog_.findById(ev.item->shownModelId())});
-            } else if (act == "replaceItems" && self() && ev.playerId == self()->id) {
-                pushSound("redraw");
-                addEffect(makeEffect("redraw", board_.affectedSide(), MS_NORMAL));
-                size_t idx = 0;
-                for (auto& hc : hand_) {
-                    if (hc.model && idx < ev.items.size()) {
-                        hc.fill(ev.items[idx++], catalog_);
-                    }
-                }
-                arrangeHand();
-            } else if (act == "leave") {
-                fighters_.erase(std::remove_if(fighters_.begin(), fighters_.end(), [pid = ev.playerId](const Fighter& f) {
-                    return f.id == pid;
-                }), fighters_.end());
-            } else if (act == "syncPlayer" && ev.raw.contains("player")) {
-                auto ps = decodePlayerStatus(ev.raw["player"]);
-                if (auto* f = findFighter(ps.id)) {
-                    f->loadFromStatus(ps, catalog_, rules_);
-                }
-            }
-        }});
-    }
+    turnTimerActive_ = false;
+    events_.insert(events_.end(), gs.events.begin(), gs.events.end());
+    if (isPlaying_) return;
+    withdrawCommand();
+    isPlaying_ = true;
+    stepTimerMs_ = 0.0f;
 }
 
 void BattleSession::update(float dtMs) {
@@ -1007,6 +343,10 @@ void BattleSession::update(float dtMs) {
             if (bc.animT < 1.0f) {
                 bc.animT = std::min(1.0f, bc.animT + dtMs / paced(MS_FAST));
             }
+            bc.slide = bc.slide > 0 ? std::max(0.0f, bc.slide - dtMs / paced(MS_SLOW)) : std::min(0.0f, bc.slide + dtMs / paced(MS_SLOW));
+            bc.coverMs += dtMs;
+            bc.formerMs += dtMs;
+            bc.glowMs += dtMs;
         }
     }
 
@@ -1016,21 +356,7 @@ void BattleSession::update(float dtMs) {
         return e.elapsedMs >= e.durationMs;
     }), effects_.end());
 
-    // Process event steps
-    if (isPlaying_) {
-        if (stepTimerMs_ > 0.0f) {
-            stepTimerMs_ -= dtMs;
-        }
-        while (stepTimerMs_ <= 0.0f && !steps_.empty()) {
-            Step step = std::move(steps_.front());
-            steps_.pop_front();
-            if (step.action) step.action();
-            if (step.waitMs > 0.0f) {
-                stepTimerMs_ = paced(step.waitMs);
-                break;
-            }
-        }
-    }
+    advanceSteps(dtMs);
 
     // Update turn timer
     if (turnTimerActive_ && !isOver_) {
@@ -1053,6 +379,10 @@ void BattleSession::startTurn() {
     bool isOffer = !board_.cards[(int)tgtSide].empty();
     bool isDefense = tgtBadge.has_value() && !isOffer;
     int activeId = isDefense ? tgtBadge->fighterId : (atkBadge ? atkBadge->fighterId : 0);
+
+    if (isDefense) if (const auto* target = findFighter(tgtBadge->fighterId)) {
+        if (target->hasCurse("flash") && !target->isHidden()) board_.flash = tgtSide;
+    }
 
     const auto* s = self();
     turnRemainingMs_ = turnTotalMs_;
@@ -1101,6 +431,23 @@ void BattleSession::startCommand(CommandPhase phase) {
     if (phase != CommandPhase::Purchase) {
         updateCommandPanels();
     }
+}
+
+/** Takes the choice back when the battle goes on before the player has decided. */
+void BattleSession::withdrawCommand() {
+    if (command_.phase == CommandPhase::Attack || command_.phase == CommandPhase::Defense) {
+        const bool isAttack = command_.phase == CommandPhase::Attack;
+        board_.cards[(int)(isAttack ? board_.attackSide() : board_.targetSide())].clear();
+        if (isAttack) {
+            board_.badges[(int)board_.targetSide()].reset();
+            board_.target.reset();
+            board_.attackPanel.reset();
+        } else {
+            board_.defensePanel.reset();
+            if (board_.attackPanel) board_.attackPanel->isFiltered = false;
+        }
+    }
+    stopCommand();
 }
 
 void BattleSession::stopCommand() {
@@ -1319,6 +666,17 @@ std::optional<nlohmann::json> BattleSession::buildSubmitCommand(std::string& out
     if (command_.aimPlayerId > 0) {
         payload.targetPlayerId = command_.aimPlayerId;
     }
+    // The cards leave the hand now. The board shows them again when everybody sees them.
+    const bool isDefending = command_.phase == CommandPhase::Defense, hasCards = !command_.chosenIndices.empty();
+    board_.clearSide(isDefending ? board_.targetSide() : board_.attackSide());
+    if (isDefending) settleHand();
+    else {
+        board_.badges[(int)board_.targetSide()].reset();
+        board_.target.reset();
+        settleHand(hasCards ? std::optional<int>(command_.chosenIndices[0] == -1 ? 0 : itemIds[0]) : std::nullopt);
+        if (!hasCards && (int)hand_.size() < rules_.maxItems) addToHand();
+    }
+    if (hasCards) arrangeHand();
     stopCommand();
     return createCommandPayload(payload);
 }
@@ -1346,34 +704,34 @@ void BattleSession::arrangeHand(bool keepOrder) {
     for (auto& p : ranked) hand_.push_back(std::move(p.second));
 }
 
-void BattleSession::settleHand(int commandCardId) {
+/** Clears the chosen cards away once they are played. `commandCardId` is the first card of an attack. */
+void BattleSession::settleHand(std::optional<int> commandCardId) {
     std::string ability;
-    if (commandCardId > 0) {
-        for (const auto& hc : hand_) {
-            if (hc.id == commandCardId && hc.model) { ability = hc.model->ability; break; }
-        }
-    }
-    bool keepsMiracles = !isRemovalAction(ability);
-    std::vector<HandCard> next;
-    for (auto& hc : hand_) {
-        if (!hc.isChosen) {
-            next.push_back(hc);
-            continue;
-        }
-        if (hc.shown() && hc.shown()->category == "miracles" && keepsMiracles) {
-            hc.used = true;
-            hc.isChosen = false;
-            hc.chosenOrder = 0;
-            next.push_back(hc);
-        } else {
-            if (ability != "discard" && !(ability == "sell" && hc.id != commandCardId)) {
-                HandCard empty;
-                empty.key = nextKey_++;
-                next.push_back(empty);
+    if (commandCardId) if (const HandCard* first = handCard(*commandCardId)) ability = first->model->ability;
+    const bool keepsMiracles = !isRemovalAction(ability);
+    const std::vector<HandCard> before = hand_;
+    auto at = [this](int key) { return std::find_if(hand_.begin(), hand_.end(), [key](const HandCard& card) { return card.key == key; }); };
+    for (size_t index = 0; index < before.size(); ++index) {
+        const HandCard& card = before[index];
+        if (!card.isChosen) continue;
+        if (card.shown() && card.shown()->category == "miracles" && keepsMiracles) {
+            const auto own = at(card.key);
+            own->isChosen = false;
+            own->chosenOrder = 0;
+            if (!own->used) {
+                own->used = true;
+                std::rotate(own, own + 1, hand_.end());
             }
+            if (static_cast<int>(hand_.size()) >= rules_.maxItems) continue;
+        } else {
+            hand_.erase(at(card.key));
+            // Discarded and sold cards leave no empty place behind.
+            if (ability == "discard" || (ability == "sell" && card.id != commandCardId)) continue;
         }
+        HandCard empty;
+        empty.key = nextKey_++;
+        hand_.insert(hand_.begin() + std::min(index, hand_.size()), empty);
     }
-    hand_ = std::move(next);
 }
 
 } // namespace gf
