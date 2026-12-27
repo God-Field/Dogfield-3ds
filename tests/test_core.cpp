@@ -3,6 +3,7 @@
 #include <iostream>
 #include "game/types.hpp"
 #include "game/catalog.hpp"
+#include "game/card_summary.hpp"
 #include "game/i18n.hpp"
 #include "game/decode.hpp"
 #include "game/rules_engine.hpp"
@@ -34,6 +35,27 @@ int main() {
     assert(i18n.loadFromJson(enJson, jaJson));
     assert(!i18n.game("pray").empty());
     assert(i18n.modeName("duel").size() > 0);
+
+    std::cout << "1b. Testing the words on cards...\n";
+    I18n english;
+    assert(english.loadFromJson(enJson, enJson));
+    assert(english.formatAttackSummary(20, 25) == "25%ATK20");
+    assert(english.formatAttackSummary(4, 0, true) == "+ATK4");
+    for (const auto& item : catalog.models()) {
+        const ItemSummary words = summarizeItem(item, english);
+        for (const std::string* text : {&words.primary, &words.secondary, &words.markup}) {
+            assert(text->find("{{") == std::string::npos);
+        }
+    }
+    ItemDefinition ring;
+    ring.category = "sundries";
+    ring.ability = "counterAtk";
+    ring.hitRate = 50;
+    assert(summarizeItem(ring, english).primary == "Counterattack");
+    assert(summarizeItem(ring, english).secondary == "50%ATK{damage}");
+    ItemDisplay hit;
+    hit.damage = 7;
+    assert(summarizeItem(ring, english, hit).primary == "50%ATK7");
 
     std::cout << "2. Testing Firestore REST decoding...\n";
     nlohmann::json fsDoc = {

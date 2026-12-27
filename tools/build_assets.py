@@ -30,7 +30,7 @@ ICONS = {
     "team/circle": "CIRCLE_ICON", "team/triangle": "TRIANGLE_ICON", "team/square": "SQUARE_ICON",
 }
 ICON_SIZE = 24
-CORNER_RADII = range(2, 21)
+CORNER_RADII = [*range(2, 21), 24, 28, 32, 36]
 
 # Text is drawn from the raster that is nearest to the wanted size, because the 3DS has no mipmaps for fonts.
 FONT_WEIGHTS = {"regular": 400, "bold": 700}

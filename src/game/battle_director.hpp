@@ -146,7 +146,7 @@ struct CommandState {
 
 class BattleSession {
 public:
-    BattleSession(const ItemCatalog& catalog, const Rules& rules, std::string selfUserId, bool isDuel);
+    BattleSession(const ItemCatalog& catalog, const Rules& rules, std::string selfUserId, bool isDuel, bool hasTurnLimit = true);
 
     void receive(const GameState& gs);
     void update(float dtMs);
@@ -185,7 +185,10 @@ public:
     bool isDark() const { return isLastJudgment() && fogCover_ != CoverState::On; }
 
     float turnRemainingMs() const { return turnRemainingMs_; }
+    /** Nothing where a turn may last forever, as in Training. */
     float turnTotalMs() const { return turnTotalMs_; }
+    /** The last third of a turn. */
+    bool isTurnAlarming() const { return turnTotalMs_ > 0.0f && turnRemainingMs_ < turnTotalMs_ / 3.0f; }
     bool isOwnTurn() const { return command_.phase != CommandPhase::None && !isPlaying_; }
     bool canKickTimeout() const { return turnKickReady_; }
 
@@ -243,6 +246,9 @@ private:
     void arrangeHand(bool keepOrder = false);
     void settleHand(int commandCardId = 0);
     int addEffect(PlayingEffect eff);
+    /** An effect of this kind on one side of the board. */
+    PlayingEffect makeEffect(const std::string& kind, Side side, float ms) const;
+    void showCoins(Side from, Side to, int amount, float ms);
     void removeEffect(int key);
 };
 

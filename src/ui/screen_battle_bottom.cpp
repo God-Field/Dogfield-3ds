@@ -214,8 +214,10 @@ void App::drawHand() {
     const auto& trade = battle_->tradeCard();
     const int count = static_cast<int>(hand.size()) + (trade ? 1 : 0);
     const HandGrid grid = gridFor(count);
-    for (int i = 0; i < count; ++i) {
-        if (i / grid.columns >= 3) break;
+    // The card under the cursor comes last, so that its frame stays whole.
+    for (int turn = 0; turn < count; ++turn) {
+        const int focused = std::clamp(selectedHandCursor_, 0, count - 1), i = turn == count - 1 ? focused : turn < focused ? turn : turn + 1;
+        if (i / grid.columns >= 3) continue;
         const bool isTrade = i == static_cast<int>(hand.size());
         const HandCard& card = isTrade ? *trade : hand[i];
         const float x = grid.left + (i % grid.columns) * grid.stepX, y = grid.top + (i / grid.columns) * grid.stepY;
@@ -237,9 +239,9 @@ void App::drawActions() {
     const float right = 156, width = 160;
 
     // The time of this turn, as on the board
-    if (battle_->isOwnTurn() && battle_->turnTotalMs() > 0.0f) {
-        const float share = std::clamp(battle_->turnRemainingMs() / battle_->turnTotalMs(), 0.0f, 1.0f);
-        paint_.rect(0, ACTIONS_TOP - 6, 320 * share, 4, battle_->turnRemainingMs() < 10000.0f ? RED : BRAND);
+    if (battle_->isOwnTurn()) {
+        const float total = battle_->turnTotalMs(), share = total > 0.0f ? std::clamp(battle_->turnRemainingMs() / total, 0.0f, 1.0f) : 1.0f;
+        paint_.rect(0, ACTIONS_TOP - 6, 320 * share, 4, battle_->isTurnAlarming() ? RED : BRAND);
     }
 
     // The card under the cursor explains itself.
@@ -355,7 +357,7 @@ void App::drawWideRoster() {
             for (int i = 0; i < 3; ++i) {
                 const float left = x + name + i * 46, height = hasCurses ? h * 0.62f : h;
                 paint_.text(i18n_.game(stats[i].first), left, y, 18, height, {size * 0.7f, SLATE, true});
-                paint_.text(std::to_string(stats[i].second), left + 16, y, 26, height, {size, TEXT, true, Align::Right});
+                paint_.text(std::to_string(stats[i].second), left + 13, y, 25, height, {size, TEXT, true, Align::Right});
             }
             for (size_t i = 0; i < fighter.curses.size(); ++i) paint_.sprite("curses/small/" + fighter.curses[i], x + name + 4 + i * 20, y + h - 17, 18, 18);
             if (!fighter.guardian.empty()) paint_.sprite("guardians/medium/" + fighter.guardian, x + w - 44, y + (h - 34) / 2, 42, 34);

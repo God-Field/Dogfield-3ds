@@ -122,10 +122,10 @@ void BoardState::clearSide(Side s) {
 }
 
 // BattleSession
-BattleSession::BattleSession(const ItemCatalog& catalog, const Rules& rules, std::string selfUserId, bool isDuel)
+BattleSession::BattleSession(const ItemCatalog& catalog, const Rules& rules, std::string selfUserId, bool isDuel, bool hasTurnLimit)
     : catalog_(catalog), rules_(rules), selfUserId_(std::move(selfUserId)), isDuel_(isDuel)
 {
-    turnTotalMs_ = static_cast<float>(rules_.turnSeconds) * 1000.0f;
+    turnTotalMs_ = hasTurnLimit ? static_cast<float>(rules_.turnSeconds) * 1000.0f : 0.0f;
 }
 
 const Fighter* BattleSession::self() const {
@@ -183,6 +183,22 @@ int BattleSession::addEffect(PlayingEffect eff) {
     eff.key = nextKey_++;
     effects_.push_back(std::move(eff));
     return eff.key;
+}
+
+PlayingEffect BattleSession::makeEffect(const std::string& kind, Side side, float ms) const {
+    PlayingEffect eff;
+    eff.kind = kind;
+    eff.side = side;
+    eff.durationMs = paced(ms);
+    return eff;
+}
+
+void BattleSession::showCoins(Side from, Side to, int amount, float ms) {
+    PlayingEffect eff = makeEffect("coins", to, ms);
+    eff.fromSide = from;
+    eff.toSide = to;
+    eff.amount = amount;
+    addEffect(eff);
 }
 
 void BattleSession::removeEffect(int key) {
@@ -699,6 +715,7 @@ void BattleSession::enqueueEvent(const BattleEvent& ev) {
             auto atkB = board_.badges[(int)board_.attackSide()];
             if (tgtB) if (auto* f = findFighter(tgtB->fighterId)) changeCp(f->stats.hp, f->stats.mp, f->stats.cp, -ev.cp, rules_);
             if (atkB) if (auto* f = findFighter(atkB->fighterId)) changeCp(f->stats.hp, f->stats.mp, f->stats.cp, ev.cp, rules_);
+            showCoins(board_.targetSide(), board_.attackSide(), ev.cp, MS_LONG);
         }});
     } else if (act == "exchange") {
         steps_.push_back({MS_DISPLAY, [this, ev]() {
@@ -706,7 +723,12 @@ void BattleSession::enqueueEvent(const BattleEvent& ev) {
             auto atkB = board_.badges[(int)board_.attackSide()];
             if (atkB) {
                 if (auto* f = findFighter(atkB->fighterId)) {
+                    PlayingEffect eff = makeEffect("exchange", board_.attackSide(), MS_DISPLAY);
+                    eff.team = f->team;
+                    eff.before = f->stats;
                     f->stats = {ev.hp, ev.mp, ev.cp};
+                    eff.after = f->stats;
+                    addEffect(eff);
                 }
             }
         }});
@@ -760,6 +782,9 @@ void BattleSession::enqueueEvent(const BattleEvent& ev) {
                     }
                 }
             }
+            PlayingEffect eff = makeEffect("curses-removed", s, MS_DISPLAY);
+            eff.curses = ev.curses;
+            addEffect(eff);
         }});
     } else if (act == "disease" || act == "upgradeDisease") {
         steps_.push_back({MS_SLOW, [this, act, ev]() {
@@ -767,6 +792,9 @@ void BattleSession::enqueueEvent(const BattleEvent& ev) {
             int pid = ev.playerId > 0 ? ev.playerId : (board_.badges[(int)board_.affectedSide()] ? board_.badges[(int)board_.affectedSide()]->fighterId : 0);
             if (auto* f = findFighter(pid)) {
                 if (act == "upgradeDisease" && !ev.curse.empty()) f->addCurse(ev.curse, rules_);
+                PlayingEffect eff = makeEffect("disease", board_.affectedSide(), MS_SLOW);
+                eff.curse = f->disease(rules_);
+                if (!eff.curse.empty()) addEffect(eff);
             }
         }});
     } else if (act == "setGuardian" || act == "removeGuardian" || act == "setGuardianOfEverybody") {
@@ -776,10 +804,20 @@ void BattleSession::enqueueEvent(const BattleEvent& ev) {
                 Side s = board_.affectedSide();
                 int pid = board_.badges[(int)s] ? board_.badges[(int)s]->fighterId : 0;
                 if (auto* f = findFighter(pid)) f->guardian = ev.guardian;
+                PlayingEffect eff = makeEffect("guardian", s, MS_LONG);
+                eff.guardian = ev.guardian;
+                eff.move = "arrives";
+                addEffect(eff);
             } else if (act == "removeGuardian") {
                 pushSound("remove-guardian");
                 int pid = ev.playerId > 0 ? ev.playerId : (board_.badges[(int)board_.affectedSide()] ? board_.badges[(int)board_.affectedSide()]->fighterId : 0);
-                if (auto* f = findFighter(pid)) f->guardian.clear();
+                if (auto* f = findFighter(pid)) {
+                    PlayingEffect eff = makeEffect("guardian", board_.affectedSide(), MS_LONG);
+                    eff.guardian = f->guardian;
+                    eff.move = "leaves";
+                    if (!eff.guardian.empty()) addEffect(eff);
+                    f->guardian.clear();
+                }
             } else {
                 size_t idx = 0;
                 for (auto& f : fighters_) {
@@ -855,6 +893,7 @@ void BattleSession::enqueueEvent(const BattleEvent& ev) {
                     auto tgtB = board_.badges[(int)board_.affectedSide()];
                     if (atkB) if (auto* f = findFighter(atkB->fighterId)) changeCp(f->stats.hp, f->stats.mp, f->stats.cp, -price, rules_);
                     if (tgtB) if (auto* f = findFighter(tgtB->fighterId)) changeCp(f->stats.hp, f->stats.mp, f->stats.cp, price, rules_);
+                    showCoins(board_.attackSide(), board_.affectedSide(), price, MS_NORMAL);
                 }
             } else if (act == "sell" && ev.item.has_value()) {
                 pushSound("move-cp");
@@ -864,6 +903,7 @@ void BattleSession::enqueueEvent(const BattleEvent& ev) {
                 auto tgtB = board_.badges[(int)board_.affectedSide()];
                 if (tgtB) if (auto* f = findFighter(tgtB->fighterId)) changeCp(f->stats.hp, f->stats.mp, f->stats.cp, -price, rules_);
                 if (atkB) if (auto* f = findFighter(atkB->fighterId)) changeCp(f->stats.hp, f->stats.mp, f->stats.cp, price, rules_);
+                showCoins(board_.affectedSide(), board_.attackSide(), price, MS_NORMAL);
             } else if (act == "addItem" && ev.item.has_value()) {
                 pushSound("add-item");
                 board_.guardian.clear();
@@ -938,6 +978,7 @@ void BattleSession::enqueueEvent(const BattleEvent& ev) {
                 board_.cards[(int)s].push_back(BoardCard{nextKey_++, catalog_.findById(ev.item->shownModelId())});
             } else if (act == "replaceItems" && self() && ev.playerId == self()->id) {
                 pushSound("redraw");
+                addEffect(makeEffect("redraw", board_.affectedSide(), MS_NORMAL));
                 size_t idx = 0;
                 for (auto& hc : hand_) {
                     if (hc.model && idx < ev.items.size()) {
@@ -993,7 +1034,9 @@ void BattleSession::update(float dtMs) {
 
     // Update turn timer
     if (turnTimerActive_ && !isOver_) {
+        const bool wasAlarming = isTurnAlarming();
         turnRemainingMs_ -= dtMs;
+        if (isOwnTurn() && isTurnAlarming() && !wasAlarming) pushSound("time-gauge-alarm");
         if (turnRemainingMs_ <= 0.0f) {
             turnRemainingMs_ = 0.0f;
             turnKickReady_ = true;
@@ -1013,7 +1056,7 @@ void BattleSession::startTurn() {
 
     const auto* s = self();
     turnRemainingMs_ = turnTotalMs_;
-    turnTimerActive_ = true;
+    turnTimerActive_ = turnTotalMs_ > 0.0f;
     turnKickReady_ = false;
 
     if (!s || activeId != s->id) {
@@ -1021,6 +1064,7 @@ void BattleSession::startTurn() {
         return;
     }
 
+    pushSound("start-turn");
     if (tgtBadge.has_value() && isOffer) {
         board_.guardian.clear();
         board_.cards[(int)atkSide].clear();

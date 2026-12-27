@@ -47,9 +47,9 @@ void App::renderTopBattle() {
 
     // The time of this turn
     paint_.setDepth(0.0f);
-    if (battle_->turnTotalMs() > 0.0f && !battle_->isPlaying() && !battle_->isOver()) {
-        const float share = std::clamp(battle_->turnRemainingMs() / battle_->turnTotalMs(), 0.0f, 1.0f);
-        paint_.round(-8, 211, 8 + 296 * share, 7, 3, battle_->turnRemainingMs() < 10000.0f ? RED : BRAND);
+    if (battle_->isOwnTurn()) {
+        const float total = battle_->turnTotalMs(), share = total > 0.0f ? std::clamp(battle_->turnRemainingMs() / total, 0.0f, 1.0f) : 1.0f;
+        paint_.round(-8, 211, 8 + 296 * share, 7, 3, battle_->isTurnAlarming() ? RED : BRAND);
     }
 
     drawRoster();
@@ -116,13 +116,13 @@ void App::drawRoster() {
     // The name, the values under it, and the curses over the edge of the name.
     const auto& fighters = battle_->fighters();
     if (fighters.empty()) return;
-    const float step = std::min(44.0f, 216.0f / fighters.size()), h = std::min(34.0f, step - 2), line = h / 2;
+    const float step = std::min(48.0f, 216.0f / fighters.size()), h = std::min(38.0f, step - 2), line = h / 2;
     const bool isRated = battle_->isOver() && roomMode_ == "duel";
     paint_.setDepth(-0.2f);
     float y = 24 + std::max(0.0f, (216 - step * fighters.size()) / 2);
     for (const auto& fighter : fighters) {
         const TeamLook& team = teamLook(fighter.team);
-        const float x = ROSTER_LEFT, w = ROSTER_WIDTH, small = std::min(9.0f, line * 0.62f), large = std::min(12.5f, line * 0.86f);
+        const float x = ROSTER_LEFT, w = ROSTER_WIDTH, small = std::min(9.0f, line * 0.62f), large = std::min(13.0f, line * 0.86f);
         paint_.framed(x, y, w + 12, h, std::min(9.0f, line), team.ground, team.line, 1, 5);
         paint_.icon(team.icon, x + 4, y + (line - 8) / 2 + 1, 8, team.line);
         paint_.setAlpha(fighter.dead ? 0.4f : 1.0f);
@@ -131,7 +131,7 @@ void App::drawRoster() {
             paint_.sprite("guardians/small/" + fighter.guardian, x + w - 21, y - 1, 22, 17.6f);
             room -= 20;
         }
-        paint_.text(fighter.shownName(), x + 13, y + 1, room, line, {std::min(13.0f, line * 0.9f), fighter.dead ? TEXT : nameColor(fighter), true, Align::Center});
+        paint_.text(fighter.shownName(), x + 13, y + 1, room, line, {std::min(15.0f, line * 0.9f), fighter.dead ? TEXT : nameColor(fighter), true, Align::Center});
         if (isRated && fighter.hasRating) {
             paint_.text(std::to_string(fighter.rating), x + 6, y + line, 40, line - 1, {large, BLUE, true, Align::Center});
             paint_.text((fighter.ratingGain > 0 ? "+" : "") + std::to_string(fighter.ratingGain), x + 48, y + line, 32, line - 1,
@@ -169,7 +169,8 @@ void App::drawEffect(const PlayingEffect& effect) {
         paint_.text(i18n_.curseName(curse), x + 6, y + 32, w - 12, 34, {25, TEXT, true, Align::Center, NEUTRAL});
     };
     auto coin = [&](float left, float y, int amount) {
-        paint_.framed(left, y, 72, 72, 20, YELLOW_PALE, KHAKI, 2);
+        paint_.round(left, y, 72, 72, 36, KHAKI);
+        paint_.round(left + 4, y + 4, 64, 64, 32, YELLOW_PALE);
         paint_.text(fillField(word("cp"), "cp", std::to_string(amount)), left + 5, y, 62, 72, {30, TEXT, true, Align::Center});
     };
     paint_.setDepth(0.8f);
@@ -205,7 +206,7 @@ void App::drawEffect(const PlayingEffect& effect) {
             paint_.text(fillField(word(effect.text), effect.text, std::to_string(effect.amount)), x + 7, y, w - 14, h, {38, isHp ? MINT : LAVENDER, true, Align::Center});
         }
     } else if (effect.kind == "coins") {
-        const float t = easeOut(ms / 750), from = sideX(effect.fromSide), to = sideX(effect.toSide);
+        const float t = easeOut(ms / effect.durationMs * 1.5f), from = sideX(effect.fromSide), to = sideX(effect.toSide);
         coin(40 + from + (to - from) * t, effectY(125), effect.amount);
     } else if (effect.kind == "curse") {
         // It falls, springs up again and lands.
@@ -215,19 +216,33 @@ void App::drawEffect(const PlayingEffect& effect) {
         curseCard(effect.curse, effectY(80) + (effectY(130) - effectY(80)) * easeIn(ms / 750));
     } else if (effect.kind == "curses-removed") {
         for (size_t i = 0; i < effect.curses.size(); ++i) {
-            const float t = (ms - i * 400) / 700;
+            const float t = (ms - i * 300) / 900;
             if (t < 0 || t > 1) continue;
             paint_.setAlpha(1 - easeIn(t));
             curseCard(effect.curses[i], effectY(130) - 80 * easeIn(t));
             paint_.setAlpha(1.0f);
         }
     } else if (effect.kind == "guardian") {
-        const float t = ms / 1000;
+        const float t = ms / effect.durationMs;
         const bool leaves = effect.move == "leaves";
         paint_.setAlpha(leaves ? 1 - easeIn(t) : easeOut(t * 2));
         paint_.setDepth(0.3f + 0.5f * easeOut(t));
         paint_.standing("guardians/large/" + effect.guardian, x - 8, effectY(55) + (leaves ? 60 * easeIn(t) : 60 * (1 - easeOut(t))), 142, 142, 0);
         paint_.setAlpha(1.0f);
+    } else if (effect.kind == "exchange") {
+        // The values before, an arrow, and the values after
+        auto bar = [&](float y, const StatValues& values) {
+            const TeamLook& team = teamLook(effect.team);
+            paint_.framed(52, y, 200, 26, 13, team.ground, team.line, 1, 5);
+            const std::pair<const char*, int> stats[] = {{"hp", values.hp}, {"mp", values.mp}, {"cp", values.cp}};
+            for (int i = 0; i < 3; ++i) {
+                paint_.text(i18n_.game(stats[i].first), 62 + i * 62, y, 22, 26, {14, SLATE, true});
+                paint_.text(std::to_string(stats[i].second), 78 + i * 62, y, 38, 26, {19, TEXT, true, Align::Right});
+            }
+        };
+        bar(98, effect.before);
+        if (ms > effect.durationMs * 0.25f) paint_.icon("icons/swap", 136, 122, 32, OLIVE_BRIGHT);
+        if (ms > effect.durationMs * 0.5f) bar(152, effect.after);
     } else if (effect.kind == "confusion") {
         const float y = effectY(130) + 33 * std::sin(ms / effect.durationMs * -6.2832f);
         paint_.round(x, y, w, h, radius, ORANGE);
@@ -235,7 +250,7 @@ void App::drawEffect(const PlayingEffect& effect) {
         paint_.framed(x + 15, y + 15, w - 30, h - 30, 6, ORANGE, PEACH, 5);
         paint_.text(word("confusion"), x + 5, y, w - 10, h, {36, TEXT, true, Align::Center, PEACH});
     } else if (effect.kind == "redraw") {
-        const float open = easeIn(ms / 1000), height = 100 * open, y = effectY(105) + (100 - height) / 2;
+        const float open = easeIn(ms / effect.durationMs * 1.5f), height = 100 * open, y = effectY(105) + (100 - height) / 2;
         paint_.framed(x, y, w, height, radius, PEACH, ORANGE, 5);
         if (open > 0.4f) paint_.text(word("redraw"), x + 9, effectY(105), w - 18, 100, {32, CREAM, true, Align::Center, ORANGE});
     } else if (effect.kind == "death") {

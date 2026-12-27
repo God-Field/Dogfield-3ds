@@ -24,7 +24,9 @@ void Painter::round(float x, float y, float w, float h, float radius, uint32_t c
     h = std::round(h);
     if (w <= 0.0f || h <= 0.0f) return;
     color = fade(color);
-    const float r = std::min({std::round(radius), std::floor(w / 2), std::floor(h / 2), 20.0f});
+    // There are corners of every radius up to 20, and then of every fourth up to 36.
+    float r = std::min({std::round(radius), std::floor(w / 2), std::floor(h / 2), 36.0f});
+    if (r > 20.0f) r = std::floor(r / 4) * 4;
     if (r < 2.0f) {
         C2D_DrawRectSolid(x, y, 0.5f, w, h, color);
         return;

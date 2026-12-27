@@ -301,7 +301,7 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
     if (roomState_.game.has_value()) {
         const GameState& gs = *roomState_.game;
         if (!battle_) {
-            battle_ = std::make_unique<BattleSession>(catalog_, Rules::forMode(roomMode_), uid, roomMode_ == "duel");
+            battle_ = std::make_unique<BattleSession>(catalog_, Rules::forMode(roomMode_), uid, roomMode_ == "duel", roomMode_ != "training");
             lastGameUpdateCount_ = 0;
         }
         if (gs.updateCount != lastGameUpdateCount_) {
