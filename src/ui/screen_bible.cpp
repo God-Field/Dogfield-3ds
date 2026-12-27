@@ -105,8 +105,8 @@ void App::updateBible() {
     // The Circle Pad turns the card on the top screen, which swings back.
     const float pace = 1 - std::exp(-frameMs_ / 70);
     auto tilt = [](int pad) { return std::abs(pad) < 20 ? 0.0f : std::clamp(pad / 150.0f, -1.0f, 1.0f); };
-    bibleTurn_ += (tilt(input_.circle.dx) * 75 - bibleTurn_) * pace;
-    bibleTilt_ += (tilt(input_.circle.dy) * -50 - bibleTilt_) * pace;
+    bibleTurn_ += (tilt(input_.circle.dx) * 50 - bibleTurn_) * pace;
+    bibleTilt_ += (tilt(input_.circle.dy) * -32 - bibleTilt_) * pace;
 
     const auto tiles = bibleTiles();
     if (tiles.empty()) return;
@@ -197,7 +197,7 @@ void App::renderTopBible() {
     }
 
     paint_.setDepth(0.5f);
-    drawCardPanel(118, 92, 0.96f, std::sin(timeSec_ * 1.5f) * 7 + bibleTurn_, bibleTilt_);
+    drawCardPanel(118, 98, 0.92f, std::sin(timeSec_ * 1.5f) * 7 + bibleTurn_, bibleTilt_);
     paint_.setDepth(0.2f);
     const std::string rate = bibleRate(*item);
     if (!rate.empty()) note(rate, 214, 78, 176, 28, 14);
