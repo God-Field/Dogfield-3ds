@@ -77,8 +77,9 @@ void StereoRenderer::beginBottom() {
 
 float StereoRenderer::parallaxX(float depthZ) const {
     if (!inTop_ || slider_ <= 0.001f) return 0.0f;
-    float eyeSign = (currentEye_ == 0) ? -1.0f : 1.0f;
-    // Positive depthZ pops out toward the viewer; negative recedes
+    // Positive depthZ pops out toward the viewer; negative recedes.
+    // The left eye sees near things further to the right.
+    float eyeSign = (currentEye_ == 0) ? 1.0f : -1.0f;
     return eyeSign * slider_ * depthScale_ * depthZ * 4.5f;
 }
 
@@ -106,21 +107,16 @@ void StereoRenderer::draw3DImage(
     // citro2d leaves its tint in the other stages. C2D_Prepare below sets them again.
     for (int stage = 1; stage < 6; ++stage) C3D_TexEnvInit(C3D_GetTexEnv(stage));
 
-    float iod = 0.0f;
-    if (inTop_ && slider_ > 0.001f) {
-        float eyeSign = (currentEye_ == 0) ? -1.0f : 1.0f;
-        iod = eyeSign * slider_ * depthScale_ * 0.07f;
-    }
-
     C3D_Mtx proj;
-    Mtx_PerspStereoTilt(&proj, C3D_AngleFromDegrees(40.0f), C3D_AspectRatioTop, 0.1f, 20.0f, iod, 2.0f, false);
+    Mtx_PerspTilt(&proj, C3D_AngleFromDegrees(40.0f), C3D_AspectRatioTop, 0.1f, 20.0f, false);
 
     // Map 400x240 screen coords at z = -2.0 (where halfH = 2.0 * tan(20 deg) = 0.7279, halfW = halfH * (400/240) = 1.2132)
     constexpr float HALF_H = 0.7279405f;
     constexpr float HALF_W = HALF_H * (400.0f / 240.0f);
+    constexpr float DEPTH = 0.25f;
     float wx = ((screenX / 400.0f) * 2.0f - 1.0f) * HALF_W;
     float wy = (1.0f - (screenY / 240.0f) * 2.0f) * HALF_H;
-    float wz = -2.0f + depthZ * 0.25f;
+    float wz = -2.0f + depthZ * DEPTH;
     float sw = (width / 400.0f) * 2.0f * HALF_W;
     float sh = (height / 240.0f) * 2.0f * HALF_H;
 
@@ -131,6 +127,11 @@ void StereoRenderer::draw3DImage(
     if (rotXDeg != 0.0f) Mtx_RotateX(&mv, C3D_AngleFromDegrees(rotXDeg), true);
     if (rotZDeg != 0.0f) Mtx_RotateZ(&mv, C3D_AngleFromDegrees(rotZDeg), true);
     Mtx_Scale(&mv, sw * 0.5f, sh * 0.5f, 1.0f);
+
+    // Each eye sees every point as far aside as parallaxX moves flat things of that depth, so turned pictures have volume.
+    const float lean = parallaxX(1.0f) / 200.0f * HALF_W / DEPTH;
+    for (int i = 0; i < 4; ++i) mv.r[0].c[i] += lean * mv.r[2].c[i];
+    mv.r[0].w += lean * 2.0f;
 
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uLocProj_, &proj);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uLocMv_, &mv);
