@@ -19,9 +19,94 @@ static float sideX(Side side) { return side == Side::Left ? 0.0f : HALF; }
 static float easeOut(float t) { t = std::clamp(t, 0.0f, 1.0f); return 1 - (1 - t) * (1 - t); }
 static float easeIn(float t) { t = std::clamp(t, 0.0f, 1.0f); return t * t; }
 
+/** What the last hit does to the board: the attack leans in, the other side is pushed back, and all of it shakes. */
+struct Impact {
+    Side side = Side::Right;
+    float push = 0, shakeX = 0, shakeY = 0;
+};
+static Impact impactOf(const BattleSession& battle) {
+    Impact impact;
+    for (const auto& effect : battle.effects()) {
+        if (effect.kind != "damage" || effect.amount <= 0) continue;
+        impact.side = effect.side;
+        const float t = effect.elapsedMs / 380;
+        if (t >= 1) continue;
+        impact.push = std::sin(t * static_cast<float>(M_PI));
+        const float strength = std::min(9.0f, 1.5f + effect.amount * 0.25f) * (1 - t) * (1 - t);
+        impact.shakeX = std::sin(effect.elapsedMs * 0.075f) * strength;
+        impact.shakeY = std::cos(effect.elapsedMs * 0.098f) * strength * 0.7f;
+    }
+    return impact;
+}
+
+const HandCard* App::previewedCard() const {
+    const auto& command = battle_->command();
+    if (battleTab_ != BattleTab::Hand || !battle_->isOwnTurn() || (command.phase != CommandPhase::Attack && command.phase != CommandPhase::Defense)) return nullptr;
+    const auto& hand = battle_->hand();
+    const int count = static_cast<int>(hand.size());
+    const HandCard* card = selectedHandCursor_ >= 0 && selectedHandCursor_ < count ? &hand[selectedHandCursor_] : battle_->tradeCard() ? &*battle_->tradeCard() : nullptr;
+    if (!card || !card->shown() || card->cover != CardCover::None) return nullptr;
+    // A chosen defense lies in this place itself.
+    return command.phase == CommandPhase::Defense && card->isChosen ? nullptr : card;
+}
+
+void App::prepareBattle() {
+    const HandCard* card = previewedCard();
+    if (card) {
+        if (previewItem_ != card->shown()) previewMs_ = 0.0f;
+        previewItem_ = card->shown();
+        prepareCard(*previewItem_, card->fake != nullptr);
+    }
+    previewMs_ += frameMs_;
+    previewSeen_ = std::clamp(previewSeen_ + (card ? frameMs_ : -frameMs_) / 150, 0.0f, 1.0f);
+
+    // Those who take part come forward.
+    const auto& board = battle_->board();
+    for (const auto& fighter : battle_->fighters()) {
+        bool isForward = battle_->isOwnTurn() && battle_->command().phase == CommandPhase::Attack && battle_->command().aimPlayerId == fighter.id;
+        if (const auto& badge = board.badges[static_cast<int>(board.targetSide())]) isForward |= badge->fighterId == fighter.id && badge->cover != CardCover::Closed;
+        float& forward = rosterForward_[fighter.id];
+        forward += ((isForward && !board.isOver ? 1.0f : 0.0f) - forward) * (1 - std::exp(-frameMs_ / 90));
+    }
+}
+
+/** Clouds before and behind the board. Fog brings more of them. */
+void App::drawScenery(bool isFront) {
+    const bool isFoggy = battle_->fogCover() != CoverState::Off, isDark = battle_->isDark();
+    if (isFront && !isFoggy) return;
+    struct Cloud { float y, size, speed, depth; };
+    static const Cloud behind[] = {{18, 190, 5, -1.1f}, {96, 230, 8, -0.9f}, {150, 170, 12, -0.7f}};
+    static const Cloud before[] = {{182, 220, 14, 0.9f}, {8, 170, 19, 1.0f}};
+    const Cloud* clouds = isFront ? before : behind;
+    const uint32_t color = isFoggy ? rgb(0xeef0ff) : isDark ? rgb(0xaa77cc) : rgb(0xffffff);
+    for (int i = 0; i < (isFront ? 2 : 3); ++i) {
+        const Cloud& cloud = clouds[i];
+        const float road = 400 + cloud.size, x = std::fmod(timeSec_ * cloud.speed + i * 230, road) - cloud.size;
+        paint_.setDepth(cloud.depth);
+        // Those in front are gone before they reach the values of the prophets.
+        const float fade = isFront ? std::clamp((ROSTER_LEFT + 30 - x - cloud.size) / 80, 0.0f, 1.0f) : 1.0f;
+        paint_.setAlpha(isFront ? 0.4f * fade : isFoggy ? 0.7f : 0.6f);
+        paint_.icon("icons/cloud", x, cloud.y, cloud.size, color);
+    }
+    paint_.setAlpha(1.0f);
+
+    // The guardian of the prophet whose turn it is stands behind the cards.
+    const auto& board = battle_->board();
+    const auto& badge = board.badges[static_cast<int>(board.attackSide())];
+    if (isFront || !badge || badge->cover == CardCover::Closed || !board.guardian.empty()) return;
+    for (const auto& effect : battle_->effects()) if (effect.kind == "guardian") return;
+    const Fighter* owner = battle_->findFighter(badge->fighterId);
+    if (!owner || owner->guardian.empty() || owner->isHidden()) return;
+    paint_.setDepth(-0.6f);
+    paint_.setAlpha(0.55f);
+    paint_.standing("guardians/large/" + owner->guardian, sideX(board.attackSide()) + 6, 48 + std::sin(timeSec_ * 1.7f) * 3, 140, 140, std::sin(timeSec_ * 0.9f) * 10);
+    paint_.setAlpha(1.0f);
+}
+
 void App::renderTopBattle() {
     const auto& board = battle_->board();
     drawBackdrop(battle_->fogCover() == CoverState::On ? "fog" : battle_->isDark() ? "tiebreak" : "room", false);
+    drawScenery(false);
     drawTitleBar(i18n_.modeName(roomMode_));
 
     if (battle_->hasStarted()) {
@@ -35,8 +120,13 @@ void App::renderTopBattle() {
         paint_.text(count + rest, 152 - total / 2 + name, 2, 60, 16, {13, PINK_LIGHT, true});
     }
 
-    drawBoardSide(Side::Left);
-    drawBoardSide(Side::Right);
+    if (config_.battleMotion) {
+        const Impact impact = impactOf(*battle_);
+        gfx_.setShake(std::round(impact.shakeX), std::round(impact.shakeY));
+    }
+    // The side that is hit moves behind the other one.
+    drawBoardSide(board.targetSide());
+    drawBoardSide(board.attackSide());
     if (board.target) {
         const bool isRight = *board.target == Side::Right;
         paint_.setDepth(0.5f);
@@ -53,9 +143,18 @@ void App::renderTopBattle() {
     }
 
     drawRoster();
+    drawScenery(true);
+    if (previewItem_ && previewSeen_ > 0) {
+        const float arrival = 1 - easeOut(previewMs_ / 220), left = sideX(board.targetSide()) + CARD_LEFT;
+        paint_.setDepth(0.7f + arrival * 0.4f);
+        paint_.setAlpha(previewSeen_);
+        drawCardPanel(left + CARD_WIDTH / 2, 113, 0.93f, std::sin(timeSec_ * 1.5f) * 5 + arrival * 60, std::sin(timeSec_ * 1.1f) * 2);
+        paint_.setAlpha(1.0f);
+    }
     for (const auto& effect : battle_->effects()) drawEffect(effect);
     paint_.setAlpha(1.0f);
     drawBanners();
+    gfx_.setShake(0, 0);
     paint_.setDepth(0.0f);
 }
 
@@ -80,6 +179,14 @@ void App::drawBoardSide(Side side) {
         paint_.text(i18n_.game("flash"), x + CARD_LEFT + 8, 96, CARD_WIDTH - 16, 84, {30, CREAM, true, Align::Center});
     }
 
+    const bool moves = config_.battleMotion;
+    const Impact impact = moves ? impactOf(*battle_) : Impact{};
+    const bool isAttacking = side == board.attackSide(), isOwn = battle_->self() && board.badges[index] && board.badges[index]->fighterId == battle_->self()->id;
+    // An attack leans towards whom it hits, who is pushed back.
+    const float way = board.attackSide() == Side::Left ? 1 : -1;
+    const float push = impact.side != board.targetSide() || !board.target ? 0 : isAttacking ? way * 26 * impact.push : way * 9 * impact.push;
+    const float pushDepth = push == 0 ? 0 : (isAttacking ? 0.7f : -0.7f) * impact.push;
+
     const auto& cards = board.cards[index];
     const int count = static_cast<int>(cards.size());
     for (int i = 0; i < count; ++i) {
@@ -94,28 +201,31 @@ void App::drawBoardSide(Side side) {
         display.counterCurse = card.counterCurse;
         display.isAttack = side == board.attackSide();
         if (display.isAttack && display.damage == 0 && board.attackPanel) display.damage = board.attackPanel->attack;
-        const float arrival = 1 - easeOut(card.animT), left = x + CARD_LEFT + card.slide * std::fabs(card.slide) * HALF;
-        const float height = CARD_WIDTH * 0.3f, y = CARD_TOP + offset - arrival * 10;
-        paint_.setDepth(0.25f + i * 0.05f + arrival * 0.6f);
+        const float arrival = 1 - easeOut(card.animT);
+        // With motion, own cards rise from the hand below, and those of others come from beside the board.
+        const float width = CARD_WIDTH * (moves ? 1 + 0.35f * arrival : 1), height = width * 0.3f;
+        const float left = x + CARD_LEFT + card.slide * std::fabs(card.slide) * HALF + push - (width - CARD_WIDTH) / 2 + (moves && !isOwn ? 150 * arrival : 0);
+        const float y = CARD_TOP + offset + (!moves ? -10 : isOwn ? 110 : -20) * arrival;
+        paint_.setDepth(0.25f + i * 0.05f + arrival * (moves ? 1.0f : 0.6f) + pushDepth);
         // Fog hides a card until it lifts.
         const float seen = card.cover == CardCover::Closed ? 0 : card.cover == CardCover::Opening ? easeIn(card.coverMs / 500) : 1;
         if (seen > 0) {
             paint_.setAlpha(card.animT * seen);
-            drawItemBubble(left, y, CARD_WIDTH, *card.model, display, card.disguised, arrival * (side == Side::Left ? -80 : 80));
+            drawItemBubble(left, y, width, *card.model, display, card.disguised, arrival * (side == Side::Left ? -80 : 80));
         }
         if (card.former && card.formerMs < 750) {
             paint_.setAlpha(1 - easeIn(card.formerMs / 750));
-            drawItemBubble(left, y, CARD_WIDTH, *card.former, {}, true);
+            drawItemBubble(left, y, width, *card.former, {}, true);
         }
         if (card.cover != CardCover::None) {
             paint_.setAlpha(1 - (card.cover == CardCover::Opening ? seen : 0));
-            paint_.round(left, y, CARD_WIDTH, height, 4, FOG);
+            paint_.round(left, y, width, height, 4, FOG);
         }
         if (card.glow != CardGlow::None) {
             const bool isPulse = card.glow == CardGlow::Pulse;
             const float t = card.glowMs / (isPulse ? 1000 : 500);
             paint_.setAlpha(std::clamp(1 - std::fabs(2 * t - 1), 0.0f, 1.0f));
-            paint_.round(left, y, CARD_WIDTH, height, 4, isPulse ? itemColor(*card.model) : PAGE);
+            paint_.round(left, y, width, height, 4, isPulse ? itemColor(*card.model) : PAGE);
         }
         paint_.setAlpha(1.0f);
     }
@@ -137,12 +247,22 @@ void App::drawRoster() {
     if (fighters.empty()) return;
     const float step = std::min(48.0f, 216.0f / fighters.size()), h = std::min(38.0f, step - 2), line = h / 2;
     const bool isRated = battle_->isOver() && roomMode_ == "duel";
-    paint_.setDepth(-0.2f);
-    float y = 24 + std::max(0.0f, (216 - step * fighters.size()) / 2);
+    // Around a table: the ends of the row are further away, and those who take part come forward.
+    const float half = (fighters.size() - 1) / 2.0f;
+    struct CurseRow { const Fighter* fighter; float x, y, depth; };
+    std::vector<CurseRow> curses;
+    int index = 0;
+    // Full rooms leave no more than a gap between the rows for the curses.
+    const bool isTight = h < 30;
+    float y = (isTight ? 22 : 24) + std::max(0.0f, (216 - step * fighters.size()) / 2);
     for (const auto& fighter : fighters) {
         const TeamLook& team = teamLook(fighter.team);
-        const float x = ROSTER_LEFT, w = ROSTER_WIDTH, small = std::min(9.0f, line * 0.62f), large = std::min(13.0f, line * 0.86f);
-        paint_.framed(x, y, w + 12, h, std::min(9.0f, line), team.ground, team.line, 1, 5);
+        const auto found = rosterForward_.find(fighter.id);
+        const float forward = found == rosterForward_.end() ? 0 : found->second;
+        const float bend = half < 1 ? 0 : std::pow((index++ - half) / half, 2.0f);
+        paint_.setDepth(-0.1f - 0.6f * bend + 0.8f * forward);
+        const float x = std::round(ROSTER_LEFT + 2 * bend - 4 * forward), w = ROSTER_WIDTH, small = std::min(9.0f, line * 0.62f), large = std::min(13.0f, line * 0.86f);
+        paint_.framed(x, y, w + 24, h, std::min(9.0f, line), team.ground, forward > 0.5f ? HOT_PINK : team.line, forward > 0.5f ? 2 : 1, 5);
         paint_.icon(team.icon, x + 4, y + (line - 8) / 2 + 1, 8, team.line);
         paint_.setAlpha(fighter.dead ? 0.4f : 1.0f);
         float room = w - 14;
@@ -164,12 +284,8 @@ void App::drawRoster() {
             }
         }
         paint_.setAlpha(1.0f);
-        float left = x + 1;
-        for (const auto& curse : fighter.curses) {
-            paint_.sprite("curses/small/" + curse, left, y + h - 7, 15, 15);
-            left += 13;
-        }
-        if (fighter.isHidden()) paint_.round(x, y, w + 12, h, std::min(9.0f, line), FOG, 5);
+        curses.push_back({&fighter, x + 4, isTight ? y + h - 4.5f : y + h - 7, paint_.depth()});
+        if (fighter.isHidden()) paint_.round(x, y, w + 24, h, std::min(9.0f, line), FOG, 5);
         if (fighter.confusionCount > 0) {
             paint_.rect(x + 6, y, w, 2, ORANGE);
             paint_.rect(x + 6, y + h - 2, w, 2, ORANGE);
@@ -177,6 +293,17 @@ void App::drawRoster() {
         }
         y += step;
     }
+    // Over all rows, or the next one would cover them in a full room. There is space for five, the most that one can have.
+    for (const auto& row : curses) {
+        paint_.setDepth(row.depth);
+        paint_.setAlpha(row.fighter->isHidden() ? 0.35f : 1.0f);
+        float left = row.x;
+        for (const auto& curse : row.fighter->curses) {
+            paint_.sprite("curses/small/" + curse, left, row.y, isTight ? 11 : 16, isTight ? 11 : 16);
+            left += isTight ? 13 : 16.5f;
+        }
+    }
+    paint_.setAlpha(1.0f);
 }
 
 void App::drawEffect(const PlayingEffect& effect) {
@@ -212,10 +339,14 @@ void App::drawEffect(const PlayingEffect& effect) {
         paint_.framed(x, y, w, h, radius, ground, line, 4);
         paint_.text(word(name), x + 9, y, w - 18, h, {34, ink, true, Align::Center});
     } else if (effect.kind == "damage") {
-        const float y = effectY(130) - 75 * (1 - easeOut(ms / 300));
-        paint_.round(x, y, w, h, radius, effect.isDark ? rgb(0xaa55cc) : TEXT);
-        paint_.text(std::to_string(effect.amount), x + 8, y + 4, w - 16, 42, {42, RED_DARK, true, Align::Center, NEUTRAL});
-        paint_.text(word("damage"), x + 10, y + 46, w - 20, 22, {18, RED_DARK, true, Align::Right, NEUTRAL});
+        // With motion, it comes out of the screen, and great damage is larger.
+        const float landing = easeOut(ms / 300), great = std::clamp((effect.amount - 8) / 25.0f, 0.0f, 1.0f) * 0.22f;
+        const float s = config_.battleMotion ? 1 + great + 0.5f * (1 - landing) : 1;
+        const float left = x - w * (s - 1) / 2, y = effectY(130) - (config_.battleMotion ? 0 : 75 * (1 - landing)) - h * (s - 1) / 2;
+        if (config_.battleMotion) paint_.setDepth(1.0f + 0.8f * (1 - landing));
+        paint_.round(left, y, w * s, h * s, radius, effect.isDark ? rgb(0xaa55cc) : TEXT);
+        paint_.text(std::to_string(effect.amount), left + 8 * s, y + 4 * s, (w - 16) * s, 42 * s, {42 * s, RED_DARK, true, Align::Center, NEUTRAL});
+        paint_.text(word("damage"), left + 10 * s, y + 46 * s, (w - 20) * s, 22 * s, {18 * s, RED_DARK, true, Align::Right, NEUTRAL});
     } else if (effect.kind == "stat") {
         const float y = effectY(80) + 25 * (1 - easeOut(ms / 1000));
         if (effect.text == "cp") coin(x + (w - 72) / 2, y, effect.amount);

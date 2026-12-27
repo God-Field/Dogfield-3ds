@@ -104,6 +104,8 @@ void StereoRenderer::draw3DImage(
 
     // Map 400x240 screen coords at z = -2.0 (where halfH = 2.0 * tan(20 deg) = 0.7279, halfW = halfH * (400/240) = 1.2132)
     constexpr float DEPTH = 0.25f;
+    screenX += shakeX_;
+    screenY += shakeY_;
     float wx = ((screenX / 400.0f) * 2.0f - 1.0f) * HALF_W;
     float wy = (1.0f - (screenY / 240.0f) * 2.0f) * HALF_H;
     float wz = -2.0f + depthZ * DEPTH;
@@ -148,6 +150,19 @@ void StereoRenderer::endPanel() {
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
 }
 
+C2D_Image StereoRenderer::panelImage(int panel, float w, float h) {
+    if (panel < 0 || panel >= PANELS || !panels_[panel]) return {};
+    panelParts_[panel] = {static_cast<u16>(w), static_cast<u16>(h), 0.0f, 1.0f, w / PANEL_SIZE, 1.0f - h / PANEL_SIZE};
+    return {&panelTex_[panel], &panelParts_[panel]};
+}
+
+void StereoRenderer::setShake(float x, float y) {
+    shakeX_ = x;
+    shakeY_ = y;
+    C2D_ViewReset();
+    C2D_ViewTranslate(x, y);
+}
+
 void StereoRenderer::drawOnRing(int panel, float w, float h, float centerX, float centerY, float radius, float angle, float light, float alpha) {
     if (panel < 0 || panel >= PANELS || !panels_[panel]) return;
     constexpr float PIXEL = HALF_W / 200.0f;
@@ -163,9 +178,8 @@ void StereoRenderer::drawOnRing(int panel, float w, float h, float centerX, floa
     Mtx_Translate(&mv, 0.0f, 0.0f, r, true);
     Mtx_Scale(&mv, w * 0.5f * PIXEL, h * 0.5f * PIXEL, 1.0f);
 
-    const Tex3DS_SubTexture part = {static_cast<u16>(w), static_cast<u16>(h), 0.0f, 1.0f, w / PANEL_SIZE, 1.0f - h / PANEL_SIZE};
     const uint32_t shade = static_cast<uint32_t>(255 * (light < 0 ? 0 : light > 1 ? 1 : light));
-    drawQuad({&panelTex_[panel], &part}, mv, parallaxX(1.0f) / 4.5f * 12.0f * PIXEL, static_cast<uint32_t>(255 * (alpha < 0 ? 0 : alpha > 1 ? 1 : alpha)) << 24 | shade << 16 | shade << 8 | shade);
+    drawQuad(panelImage(panel, w, h), mv, parallaxX(1.0f) / 4.5f * 12.0f * PIXEL, static_cast<uint32_t>(255 * (alpha < 0 ? 0 : alpha > 1 ? 1 : alpha)) << 24 | shade << 16 | shade << 8 | shade);
 }
 
 void StereoRenderer::drawQuad(C2D_Image img, C3D_Mtx& mv, float lean, uint32_t tintABGR) {

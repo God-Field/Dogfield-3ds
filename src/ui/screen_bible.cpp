@@ -102,15 +102,21 @@ void App::updateBible() {
     if (input_.pressed(KEY_L)) selectBiblePage(bibleCatIdx_ - 1);
     if (input_.pressed(KEY_R)) selectBiblePage(bibleCatIdx_ + 1);
 
+    // The Circle Pad turns the card on the top screen, which swings back.
+    const float pace = 1 - std::exp(-frameMs_ / 70);
+    auto tilt = [](int pad) { return std::abs(pad) < 20 ? 0.0f : std::clamp(pad / 150.0f, -1.0f, 1.0f); };
+    bibleTurn_ += (tilt(input_.circle.dx) * 75 - bibleTurn_) * pace;
+    bibleTilt_ += (tilt(input_.circle.dy) * -50 - bibleTilt_) * pace;
+
     const auto tiles = bibleTiles();
     if (tiles.empty()) return;
     const int count = static_cast<int>(tiles.size());
     int next = bibleSelectedIdx_;
-    if (input_.pressed(KEY_LEFT)) --next;
-    if (input_.pressed(KEY_RIGHT)) ++next;
-    if (input_.pressed(KEY_UP) || input_.pressed(KEY_DOWN)) {
+    if (input_.pressed(KEY_DLEFT)) --next;
+    if (input_.pressed(KEY_DRIGHT)) ++next;
+    if (input_.pressed(KEY_DUP) || input_.pressed(KEY_DDOWN)) {
         // The nearest card of the row above or below.
-        const int step = input_.pressed(KEY_UP) ? -1 : 1;
+        const int step = input_.pressed(KEY_DUP) ? -1 : 1;
         const BibleTile& from = tiles[bibleSelectedIdx_];
         int best = -1;
         for (int i = bibleSelectedIdx_ + step; i >= 0 && i < count; i += step) {
@@ -128,6 +134,13 @@ void App::updateBible() {
     if (input_.touchX >= TILES_LEFT) bibleScroll_ -= input_.dragDy;
     // Room for the frame around the last row
     bibleScroll_ = std::clamp(bibleScroll_, 0.0f, std::max(0.0f, tiles.back().y + TILE_STEP + 4 - TILES_HEIGHT));
+}
+
+void App::prepareBible() {
+    if (bibleCatIdx_ < FIRST_CATEGORY || allCategories()[bibleCatIdx_ - FIRST_CATEGORY] == "guardians") return;
+    const auto tiles = bibleTiles();
+    if (tiles.empty()) return;
+    prepareCard(*tiles[std::clamp(bibleSelectedIdx_, 0, static_cast<int>(tiles.size()) - 1)].item, false);
 }
 
 void App::renderTopBible() {
@@ -170,7 +183,7 @@ void App::renderTopBible() {
         const int row = static_cast<int>(std::count_if(tiles.begin(), tiles.begin() + selected + 1, [](const BibleTile& tile) { return !tile.item; })) - 1;
         const std::string& guardian = allGuardians()[row];
         paint_.setDepth(-0.4f);
-        paint_.standing("guardians/large/" + guardian, 6, 28, 152, 152, std::sin(timeSec_ * 1.5f) * 8.0f);
+        paint_.standing("guardians/large/" + guardian, 6, 28, 152, 152, std::sin(timeSec_ * 1.5f) * 8.0f + bibleTurn_ * 0.8f);
         paint_.setDepth(0.3f);
         drawGuardianBubble(164, 28, 226, guardian);
         if (item) {
@@ -184,10 +197,10 @@ void App::renderTopBible() {
     }
 
     paint_.setDepth(0.5f);
-    drawItemBubble(50, 32, 300, *item);
+    drawCardPanel(118, 92, 0.96f, std::sin(timeSec_ * 1.5f) * 7 + bibleTurn_, bibleTilt_);
     paint_.setDepth(0.2f);
     const std::string rate = bibleRate(*item);
-    if (!rate.empty()) note(rate, 50, 130, 300, 24, 14);
+    if (!rate.empty()) note(rate, 214, 78, 176, 28, 14);
     static const std::unordered_map<std::string, std::vector<const char*>> notes = {
         {"trade", {"discardNote", "sacrificeNote"}}, {"armor", {"bounceNote"}}, {"miracles", {"miraclesNote", "usedMiraclesNote"}}, {"devils", {"devilsNote"}}};
     auto found = notes.find(category);

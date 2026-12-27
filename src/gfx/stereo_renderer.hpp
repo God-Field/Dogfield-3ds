@@ -41,9 +41,14 @@ public:
         uint32_t tintABGR = 0xFFFFFFFF);
 
     /** Things to draw 2D pictures on, which then turn in space. Only between beginFrame and the first screen. */
-    static constexpr int PANELS = 4, PANEL_SIZE = 256;
+    static constexpr int PANELS = 5, PANEL_SIZE = 256;
     bool beginPanel(int panel, uint32_t edgeColor);
     void endPanel();
+    /** The upper left w x h pixels of a panel. */
+    C2D_Image panelImage(int panel, float w, float h);
+
+    /** Moves everything that is drawn until it is set back to 0. */
+    void setShake(float x, float y);
 
     /**
      * Draws a panel of w x h pixels on the outside of an upright ring that is seen from a little above.
@@ -55,6 +60,8 @@ private:
     void drawQuad(C2D_Image img, C3D_Mtx& mv, float lean, uint32_t tintABGR);
 
     C3D_Tex panelTex_[PANELS]{};
+    Tex3DS_SubTexture panelParts_[PANELS]{};
+    float shakeX_ = 0.0f, shakeY_ = 0.0f;
     C3D_RenderTarget* panels_[PANELS]{};
     C3D_RenderTarget* topLeft_ = nullptr;
     C3D_RenderTarget* topRight_ = nullptr;

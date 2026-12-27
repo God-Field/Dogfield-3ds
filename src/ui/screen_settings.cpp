@@ -1,10 +1,21 @@
 #include "app.hpp"
 #include <algorithm>
+#include <map>
 #include "theme.hpp"
 
 namespace gf {
 
 using namespace theme;
+
+/** The original has no word for this. */
+static std::string motionLabel(const std::string& language) {
+    static const std::map<std::string, std::string> labels = {
+        {"ja", "バトルの動き"}, {"es", "Movimiento en batalla"}, {"fr", "Mouvements de bataille"}, {"ko", "전투 움직임"}, {"pt", "Movimento na batalha"},
+        {"ru", "Движение в битве"}, {"tr", "Savaş hareketi"}, {"zh-hans", "战斗动作"}, {"zh-hant", "戰鬥動作"},
+    };
+    const auto label = labels.find(language);
+    return label == labels.end() ? "Battle motion" : label->second;
+}
 
 void App::updateSettings() {
     if (!input_.pressed(KEY_B)) return;
@@ -34,33 +45,40 @@ void App::renderBottomSettings() {
     drawNavigation(true);
     drawFooter(false);
 
-    auto control = [&](float y, const std::string& icon, const std::string& label) {
-        paint_.framed(40, y, 240, 30, 7, MINT, BRAND, 1);
-        if (!icon.empty()) paint_.icon("icons/" + icon, 47, y + 5, 20, BRAND);
-        paint_.text(label, 72, y, 176, 30, {16, BRAND, true, Align::Center});
-        return press(40, y, 240, 30, 7);
+    auto control = [&](float y, const std::string& icon, const std::string& label, bool isOn = false) {
+        paint_.framed(40, y, 240, 28, 7, isOn ? BRAND : MINT, BRAND, 1);
+        if (!icon.empty()) paint_.icon("icons/" + icon, 47, y + 4, 20, isOn ? MINT : BRAND);
+        paint_.text(label, 72, y, 176, 28, {16, isOn ? MINT : BRAND, true, Align::Center});
+        return press(40, y, 240, 28, 7);
     };
-    if (control(30, "language", i18n_.langName(config_.language))) {
+    if (control(28, "language", i18n_.langName(config_.language))) {
         audio_.play("click");
         sheet_ = Sheet::Language;
     }
     const std::string depth = config_.depth3d > 1.1f ? "3D  x1.3" : config_.depth3d > 0.1f ? "3D  x1" : "3D  -";
-    if (control(66, "", depth)) {
+    if (control(60, "", depth)) {
         audio_.play("click");
         config_.depth3d = config_.depth3d < 0.2f ? 1.0f : config_.depth3d < 1.1f ? 1.3f : 0.0f;
         gfx_.setDepthScale(config_.depth3d);
         config_.save();
     }
 
-    drawServerChoice(40, 106, 240);
-    paint_.framed(40, 136, 240, 24, 5, INPUT, OLIVE, 1);
-    paint_.text(config_.dogfieldUrl, 47, 136, 226, 24, {12, BRAND});
-    if (press(40, 136, 240, 24, 5)) {
+    // Filled while it is on, like the chosen server
+    if (control(92, config_.battleMotion ? "selection" : "close", motionLabel(config_.language), config_.battleMotion)) {
+        audio_.play("click");
+        config_.battleMotion = !config_.battleMotion;
+        config_.save();
+    }
+
+    drawServerChoice(40, 126, 240);
+    paint_.framed(40, 154, 240, 24, 5, INPUT, OLIVE, 1);
+    paint_.text(config_.dogfieldUrl, 47, 154, 226, 24, {12, BRAND});
+    if (press(40, 154, 240, 24, 5)) {
         audio_.play("click");
         askServerUrl();
     }
 
-    if (drawPlateButton(80, 174, 160, 32, i18n_.settings("deleteAccount"), 16, LEAF, CREAM)) {
+    if (drawPlateButton(80, 185, 160, 28, i18n_.settings("deleteAccount"), 16, LEAF, CREAM)) {
         audio_.play("click");
         sheet_ = Sheet::DeleteAccount;
     }

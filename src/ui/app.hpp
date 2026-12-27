@@ -110,7 +110,7 @@ private:
     float menuHeldX_ = 0.0f;
     float menuHeldScroll_ = 0.0f;
     float menuHeldMs_ = 0.0f;
-    std::string menuPanels_[StereoRenderer::PANELS]; // what the panels of the ring show
+    std::string panelShows_[StereoRenderer::PANELS]; // what is on each of them
     bool signedInOnce_ = false;
     bool isBusy_ = false;
     std::unordered_map<std::string, int> userCounts_;
@@ -143,6 +143,16 @@ private:
     bool areMiraclesShown_ = false;
     std::unordered_map<int, float> giftOpenings_; // how long the gifts on the hand have been opening, by card
     float chatScroll_ = 0.0f;
+
+    // Reading cards: the stylus slides over the hand, and a short tap chooses.
+    int heldSlot_ = -1;
+    float heldSlotMs_ = 0.0f;
+    bool hasSlid_ = false;
+    const ItemDefinition* previewItem_ = nullptr; // the large card on the board
+    float previewMs_ = 0.0f;   // since it changed
+    float previewSeen_ = 0.0f; // 0 -> 1 while it is there
+    std::unordered_map<int, float> rosterForward_; // how far each prophet has come forward, 0 to 1
+    float bibleTurn_ = 0.0f, bibleTilt_ = 0.0f;    // degrees, by the Circle Pad
     int trainingPlayers_ = 2;
     std::optional<int> trainingTiebreak_;
 
@@ -207,6 +217,8 @@ private:
     void drawNameBadge(float x, float y, float w, float h, const Fighter& fighter);
     void drawBubbleFrame(float x, float y, float w, const std::string& title, uint32_t color);
     void drawItemBubble(float x, float y, float w, const ItemDefinition& item, const ItemDisplay& display = {}, bool isDisguised = false, float turn = 0.0f);
+    /** A tall card with larger words. */
+    void drawItemPortrait(float s, const ItemDefinition& item, bool isDisguised);
     void drawCurseBubble(float x, float y, float w, const std::string& curse);
     void drawGuardianBubble(float x, float y, float w, const std::string& guardian);
     void drawPanel(float x, float y, float w, float h, const PanelLook& look);
@@ -220,6 +232,11 @@ private:
     void slideMenu(int step);
     void dragMenu();
     void prepareMenuRing();
+    // These draw on panels and move things on, once per frame before both eyes.
+    void prepareBattle();
+    void prepareBible();
+    void prepareCard(const ItemDefinition& item, bool isDisguised);
+    void drawCardPanel(float x, float y, float scale, float turn, float tilt);
     void updateDuel();
     void updateRoom(float dtMs);
     void updateBattle(float dtMs);
@@ -242,12 +259,15 @@ private:
     void renderTopBattle();
     void drawBoardSide(Side side);
     void drawEffect(const PlayingEffect& effect);
+    void drawScenery(bool isFront);
+    const HandCard* previewedCard() const;
     void drawBanners();
     void drawRoster();
     void drawFloatingMessages();
     void renderBottomBattle();
     void drawBattleBar();
     void drawHand();
+    int slotAt(float x, float y) const;
     void drawHandCard(const HandCard& card, bool isTrade, float x, float y, float size, float labelHeight, bool isFocused, bool isDisabled);
     void drawActions();
     void drawExchange();

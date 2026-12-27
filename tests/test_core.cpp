@@ -181,6 +181,7 @@ int main() {
 
     std::cout << "5. Testing AppConfig & AccountStore...\n";
     AppConfig cfg;
+    cfg.battleMotion = false;
     cfg.playerName = "Tester";
     cfg.serverProfile = "dogfield";
     cfg.dogfieldUrl = "http://127.0.0.1:8787";
@@ -188,6 +189,7 @@ int main() {
     AppConfig cfg2;
     assert(cfg2.load("/tmp/gf_test_cfg.json"));
     assert(cfg2.playerName == "Tester");
+    assert(!cfg2.battleMotion);
     assert(cfg2.dogfieldUrl == "http://127.0.0.1:8787");
 
     assert(!cfg2.canReturn());

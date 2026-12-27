@@ -24,6 +24,7 @@ public:
 
     /** Depth on the top screen, from far (-2) to near (+1). */
     void setDepth(float z) { depth_ = z; }
+    float depth() const { return depth_; }
     /** Everything becomes this visible. */
     void setAlpha(float alpha) { alpha_ = alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha; }
 
@@ -38,6 +39,9 @@ public:
     void icon(const std::string& key, float x, float y, float size, uint32_t color) const;
     /** A picture that stands in space on the top screen. */
     void standing(const std::string& key, float x, float y, float w, float h, float turn, float alpha = 1.0f) const;
+
+    /** A panel that was drawn before, w x h large there, around a point of the top screen. Degrees turn it. */
+    void panel(int panel, float w, float h, float x, float y, float scale, float turn, float tilt) const;
 
     /** One line in a box: in the middle of its height, and smaller when it would be too wide. */
     void text(const std::string& text, float x, float y, float w, float h, TextStyle style) const;

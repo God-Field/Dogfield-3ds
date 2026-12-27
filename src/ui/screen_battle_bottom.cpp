@@ -10,12 +10,21 @@ namespace gf {
 using namespace theme;
 
 static constexpr float ACTIONS_TOP = 194;
+// The discard card is a button of its own, beside the one that sends the cards.
+static constexpr float DISCARD_LEFT = 124, DISCARD_SIZE = 42;
 
-/** Up to twelve cards are large. More make them smaller, for three rows. */
+/**
+ * Up to ten cards are large. More make them smaller: a full hand of 18 fills three rows.
+ * A room can allow up to 99 cards, for which they shrink further, and lose their labels in the end.
+ */
 struct HandGrid { int columns; float size, label, stepX, stepY, left, top; };
 static HandGrid gridFor(int count) {
+    if (count <= 10) return {5, 61, 14, 63, 80, 3.5f, 28};
     if (count <= 12) return {6, 52, 14, 53, 70, 1.5f, 42};
-    return {7, 42, 11, 45, 54, 4, 27};
+    if (count <= 21) return {7, 42, 11, 45, 54, 4, 27};
+    if (count <= 36) return {9, 29, 10, 35, 40, 5, 27};
+    if (count <= 65) return {13, 22, 9, 24, 32, 5, 27};
+    return {15, 19, 0, 21, 20, 3, 27};
 }
 
 void App::leaveBattle() {
@@ -80,13 +89,14 @@ void App::updateBattle(float) {
 
     const int count = static_cast<int>(battle_->hand().size()) + (battle_->tradeCard() ? 1 : 0);
     if (count > 0) {
-        const int columns = gridFor(count).columns;
+        const int cards = static_cast<int>(battle_->hand().size()), columns = gridFor(cards).columns;
         int& cursor = selectedHandCursor_;
         cursor = std::clamp(cursor, 0, count - 1);
         if (input_.pressed(KEY_RIGHT)) cursor = (cursor + 1) % count;
         if (input_.pressed(KEY_LEFT)) cursor = (cursor + count - 1) % count;
-        if (input_.pressed(KEY_DOWN) && cursor + columns < count) cursor += columns;
-        if (input_.pressed(KEY_UP) && cursor >= columns) cursor -= columns;
+        // The discard card lies below the last row.
+        if (input_.pressed(KEY_DOWN)) cursor = cursor + columns < cards ? cursor + columns : cards < count ? cards : cursor;
+        else if (input_.pressed(KEY_UP)) cursor = cursor == cards ? std::max(0, cards - 1) : cursor >= columns ? cursor - columns : cursor;
         if (input_.pressed(KEY_A)) toggleCard(cursor);
     }
     if (input_.pressed(KEY_X)) {
@@ -178,7 +188,7 @@ void App::drawHandCard(const HandCard& card, bool isTrade, float x, float y, flo
     const bool isClosed = card.cover == CardCover::Closed, isOpening = card.cover == CardCover::Opening;
     if (!isClosed && !isOpening) {
         const HandLabel label = handLabel(card, isTrade);
-        if (!label.text.empty()) {
+        if (labelHeight > 0 && !label.text.empty()) {
             paint_.round(x, y + size, size, labelHeight, 5, label.ground, 12);
             paint_.text(label.text, x + 1, y + size, size - 2, labelHeight - 1, {labelHeight, label.color, true, Align::Center});
         }
@@ -209,26 +219,52 @@ void App::drawHandCard(const HandCard& card, bool isTrade, float x, float y, flo
     }
 }
 
+int App::slotAt(float x, float y) const {
+    const int count = static_cast<int>(battle_->hand().size());
+    if (battle_->tradeCard() && x >= DISCARD_LEFT && x <= DISCARD_LEFT + DISCARD_SIZE && y >= ACTIONS_TOP && y <= ACTIONS_TOP + DISCARD_SIZE) return count;
+    const HandGrid grid = gridFor(count);
+    for (int i = 0; i < count; ++i) {
+        const float left = grid.left + (i % grid.columns) * grid.stepX, top = grid.top + (i / grid.columns) * grid.stepY;
+        if (x >= left && x <= left + grid.size && y >= top && y <= top + grid.size + grid.label) return i;
+    }
+    return -1;
+}
+
 void App::drawHand() {
     if (!battle_->hasStarted() || !battle_->self()) return;
     const auto& hand = battle_->hand();
     const auto& trade = battle_->tradeCard();
     const int count = static_cast<int>(hand.size()) + (trade ? 1 : 0);
-    const HandGrid grid = gridFor(count);
+    const HandGrid grid = gridFor(static_cast<int>(hand.size()));
     // The card under the cursor comes last, so that its frame stays whole.
     for (int turn = 0; turn < count; ++turn) {
         const int focused = std::clamp(selectedHandCursor_, 0, count - 1), i = turn == count - 1 ? focused : turn < focused ? turn : turn + 1;
-        if (i / grid.columns >= 3) continue;
         const bool isTrade = i == static_cast<int>(hand.size());
         const HandCard& card = isTrade ? *trade : hand[i];
-        const float x = grid.left + (i % grid.columns) * grid.stepX, y = grid.top + (i / grid.columns) * grid.stepY;
+        const float x = isTrade ? DISCARD_LEFT : grid.left + (i % grid.columns) * grid.stepX;
+        const float y = isTrade ? ACTIONS_TOP : grid.top + (i / grid.columns) * grid.stepY;
         const auto phase = battle_->command().phase;
         const bool isChoosing = battle_->isOwnTurn() && (phase == CommandPhase::Attack || phase == CommandPhase::Defense);
-        drawHandCard(card, isTrade, x, y, grid.size, grid.label, i == selectedHandCursor_, isChoosing && !battle_->canChooseHandCard(isTrade ? -1 : i));
-        if (!exchangeOpen_ && taps(x, y, grid.size, grid.size + grid.label)) {
-            toggleCard(i);
-            return;
-        }
+        drawHandCard(card, isTrade, x, y, isTrade ? DISCARD_SIZE : grid.size, isTrade ? 0 : grid.label, i == selectedHandCursor_, isChoosing && !battle_->canChooseHandCard(isTrade ? -1 : i));
+    }
+
+    // Sliding over the cards reads them, and so does holding one. A short tap chooses.
+    if (exchangeOpen_ || areTapsBlocked_) {
+        heldSlot_ = -1;
+    } else if (input_.touchDown) {
+        heldSlot_ = slotAt(input_.touchX, input_.touchY);
+        heldSlotMs_ = 0.0f;
+        hasSlid_ = false;
+        if (heldSlot_ >= 0) selectedHandCursor_ = heldSlot_;
+    } else if (heldSlot_ >= 0 && input_.touchHeld) {
+        heldSlotMs_ += frameMs_;
+        const int slot = slotAt(input_.touchX, input_.touchY);
+        if (slot >= 0 && slot != heldSlot_) hasSlid_ = true;
+        if (slot >= 0 && hasSlid_) selectedHandCursor_ = slot;
+    } else if (heldSlot_ >= 0) {
+        const int slot = heldSlot_;
+        heldSlot_ = -1;
+        if (!hasSlid_ && heldSlotMs_ < 450 && slot < count) toggleCard(slot);
     }
 }
 
@@ -237,7 +273,9 @@ void App::drawActions() {
     const auto& trade = battle_->tradeCard();
     const auto& command = battle_->command();
     const auto& board = battle_->board();
-    const float right = 156, width = 160;
+    const bool isReading = !battle_->isOwnTurn() || command.phase == CommandPhase::Purchase;
+    // The board explains the card under the cursor while there is something to choose.
+    const float right = isReading ? 156 : trade ? 172 : 136, width = 316 - right;
 
     // The time of this turn, as on the board
     if (battle_->isOwnTurn()) {
@@ -255,7 +293,7 @@ void App::drawActions() {
     } else if (trade) {
         shown = trade->shown();
     }
-    if (shown) drawItemBubble(4, ACTIONS_TOP, 148, *shown);
+    if (shown && isReading) drawItemBubble(4, ACTIONS_TOP, 148, *shown);
 
     if (battle_->isOver()) {
         const bool isOwner = !roomState_.users.empty() && roomState_.users[0].userId == net_.userId();
@@ -276,19 +314,20 @@ void App::drawActions() {
         return;
     }
 
-    // Above: whom it is about. Below: the sum of the chosen cards, which sends them when it is pressed.
+    // Left: whom it is about. Right: the sum of the chosen cards, which sends them when it is pressed.
     const bool isAttack = command.phase == CommandPhase::Attack;
+    const float aimWidth = trade ? 92 : 103;
     if (isAttack) {
         if (const Fighter* aim = battle_->findFighter(command.aimPlayerId)) {
-            paint_.icon("icons/target", right - 2, ACTIONS_TOP - 1, 18, HOT_PINK);
-            drawNameBadge(right + 18, ACTIONS_TOP, width - 18, 16, *aim);
-            if (press(right, ACTIONS_TOP - 2, width, 19, 8)) aimAtNextEnemy(1);
+            paint_.icon("icons/target", 3, ACTIONS_TOP + 10, 22, HOT_PINK);
+            drawNameBadge(27, ACTIONS_TOP + 6, aimWidth, 30, *aim);
+            if (press(2, ACTIONS_TOP, 27 + aimWidth, 42, 8)) aimAtNextEnemy(1);
         }
     } else if (board.attackPanel) {
         const PanelLook look = lookOfAttackPanel(*board.attackPanel, i18n_);
         if (look.valid) {
-            paint_.icon("icons/target", right - 2, ACTIONS_TOP - 1, 18, HOT_PINK);
-            drawPanel(right + 18, ACTIONS_TOP - 1, width - 18, 18, look);
+            paint_.icon("icons/target", 3, ACTIONS_TOP + 10, 22, HOT_PINK);
+            drawPanel(27, ACTIONS_TOP + 6, aimWidth, 30, look);
         }
     }
     PanelLook look;
@@ -304,8 +343,8 @@ void App::drawActions() {
         look.fgColor = itemColor(*card->shown());
         look.bgColor = MINT_PALE;
     }
-    drawPanel(right, ACTIONS_TOP + 18, width, 25, look);
-    if (press(right, ACTIONS_TOP + 18, width, 28, 6)) submitCommand();
+    drawPanel(right, ACTIONS_TOP, width, 42, look);
+    if (press(right, ACTIONS_TOP, width, 42, 10)) submitCommand();
 }
 
 void App::drawExchange() {

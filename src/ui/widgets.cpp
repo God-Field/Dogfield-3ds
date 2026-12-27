@@ -219,6 +219,55 @@ void App::drawItemBubble(float x, float y, float w, const ItemDefinition& item, 
     }
 }
 
+static constexpr float PORTRAIT_W = 142, PORTRAIT_H = 138, PORTRAIT_RASTER = 1.6f;
+
+void App::drawItemPortrait(float s, const ItemDefinition& item, bool isDisguised) {
+    const uint32_t color = itemColor(item);
+    auto plate = [&](float x, float y, float w, float h) {
+        paint_.rect(x * s, y * s, w * s, h * s, MINT_PALE);
+    };
+    paint_.round(0, 0, PORTRAIT_W * s, PORTRAIT_H * s, 10, PAGE);
+    plate(4, 4, 134, 22);
+    paint_.text(item.name, 9 * s, 4 * s, 124 * s, 22 * s, {17 * s, color, true, Align::Center});
+    paint_.sprite(item.imageKey(), 4 * s, 29 * s, 62 * s, 62 * s);
+    if (isDisguised) paint_.sprite("items/fake", 4 * s, 29 * s, 62 * s, 62 * s, 0.5f);
+
+    const ItemSummary words = summarizeItem(item, i18n_);
+    const std::string kind = i18n_.reference(item.category);
+    plate(69, 29, 69, 62);
+    const bool hasElement = !item.element.empty(), isShort = item.price > 0 || item.cost > 0;
+    const float middle = isShort ? 31 : 29, height = isShort ? 23 : 62;
+    if (hasElement) paint_.sprite("elements/" + item.element, 72 * s, (middle + height / 2 - 8) * s, 16 * s, 16 * s);
+    const float left = hasElement ? 90 : 72;
+    paint_.text(words.primary.empty() ? kind : words.primary, left * s, middle * s, (135 - left) * s, height * s, {(words.primary.empty() ? 13 : 18) * s, color, true, Align::Center});
+    if (item.price > 0) {
+        paint_.framed(87 * s, 55 * s, 34 * s, 34 * s, 17 * s, YELLOW_PALE, KHAKI, 2);
+        paint_.text(fillField(i18n_.game("priceCP"), "price", std::to_string(item.price)), 89 * s, 55 * s, 30 * s, 34 * s, {16 * s, TEXT, false, Align::Center});
+    } else if (item.cost > 0) {
+        paint_.round(76 * s, 56 * s, 55 * s, 32 * s, 6, PERIWINKLE);
+        paint_.text(i18n_.game("cost"), 78 * s, 57 * s, 51 * s, 14 * s, {12 * s, LAVENDER, false, Align::Center});
+        paint_.text(fillField(i18n_.game("costMP"), "mp", std::to_string(item.cost)), 78 * s, 71 * s, 51 * s, 16 * s, {14 * s, LAVENDER, true, Align::Center});
+    }
+    plate(4, 94, 134, 40);
+    const std::string& about = !words.markup.empty() ? words.markup : !words.secondary.empty() ? words.secondary : kind;
+    paint_.paragraph(about, 9 * s, 95 * s, 124 * s, 38 * s, {14 * s, color, false, Align::Center}, 1.2f, true);
+}
+
+void App::prepareCard(const ItemDefinition& item, bool isDisguised) {
+    constexpr int panel = StereoRenderer::PANELS - 1;
+    const std::string shown = config_.language + "|" + item.imageKey() + "|" + item.name + (isDisguised ? "|dream" : "");
+    if (panelShows_[panel] == shown || !gfx_.beginPanel(panel, PAGE)) return;
+    paint_.setDepth(0.0f);
+    paint_.setAlpha(1.0f);
+    drawItemPortrait(PORTRAIT_RASTER, item, isDisguised);
+    gfx_.endPanel();
+    panelShows_[panel] = shown;
+}
+
+void App::drawCardPanel(float x, float y, float scale, float turn, float tilt) {
+    paint_.panel(StereoRenderer::PANELS - 1, PORTRAIT_W * PORTRAIT_RASTER, PORTRAIT_H * PORTRAIT_RASTER, x, y, scale / PORTRAIT_RASTER, turn, tilt);
+}
+
 void App::drawCurseBubble(float x, float y, float w, const std::string& curse) {
     const float s = w / 300;
     drawBubbleFrame(x, y, w, i18n_.curseName(curse), curseColor(curse));

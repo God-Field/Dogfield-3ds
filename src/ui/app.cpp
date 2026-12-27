@@ -224,6 +224,9 @@ void App::openRoom(const std::string& mode, const std::string& roomId) {
     chatLog_.clear();
     floatingMessages_.clear();
     giftOpenings_.clear();
+    rosterForward_.clear();
+    previewItem_ = nullptr;
+    heldSlot_ = -1;
     areMiraclesShown_ = false;
     sheet_ = Sheet::None;
     chatToTeam_ = false;
@@ -371,7 +374,9 @@ void App::handleChatSnapshot(int slot, const nlohmann::json& doc) {
 void App::render() {
     gfx_.beginFrame();
 
-    if (page_ == Page::Menu && !bibleOpen_) prepareMenuRing();
+    if (bibleOpen_) prepareBible();
+    else if (page_ == Page::Menu) prepareMenuRing();
+    else if (page_ == Page::Room && battle_) prepareBattle();
 
     // Top screen, once per eye
     for (int eye = 0; eye < 2; ++eye) {

@@ -225,7 +225,7 @@ void App::updateMenu() {
 
 // The ring is so wide that only the mode in front and the ones next to it are to be seen.
 static constexpr float RING_CARD_W = 152, RING_CARD_H = 140, RING_RADIUS = 330, RING_ANGLE = 29;
-static constexpr int RING_FACES = StereoRenderer::PANELS;
+static constexpr int RING_FACES = StereoRenderer::PANELS - 1; // the last one is for a large card
 
 static int panelAt(int position) {
     return ((position % RING_FACES) + RING_FACES) % RING_FACES;
@@ -237,12 +237,12 @@ void App::prepareMenuRing() {
     for (int i = middle - 1; i <= middle + 1; ++i) {
         const int mode = modeAt(i), panel = panelAt(i);
         const std::string strip = userCount(mode), shown = config_.language + "|" + menuModes()[mode].key + "|" + strip;
-        if (menuPanels_[panel] == shown) continue;
+        if (panelShows_[panel] == shown) continue;
         if (!gfx_.beginPanel(panel, BRAND)) return;
         // The empty margin keeps the edges smooth.
         drawModeCard(2, 2, RING_CARD_W - 4, RING_CARD_H - 4, mode, strip);
         gfx_.endPanel();
-        menuPanels_[panel] = shown;
+        panelShows_[panel] = shown;
     }
 }
 

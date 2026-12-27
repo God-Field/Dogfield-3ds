@@ -31,6 +31,7 @@ bool AppConfig::load(const std::string& path) {
         if (j.contains("volume") && j["volume"].is_number_integer()) volume = j["volume"];
         if (j.contains("muted") && j["muted"].is_boolean()) muted = j["muted"];
         if (j.contains("depth3d") && j["depth3d"].is_number()) depth3d = j["depth3d"];
+        if (j.contains("battleMotion") && j["battleMotion"].is_boolean()) battleMotion = j["battleMotion"];
         if (j.contains("serverProfile") && j["serverProfile"].is_string()) serverProfile = j["serverProfile"];
         if (j.contains("dogfieldUrl") && j["dogfieldUrl"].is_string()) dogfieldUrl = j["dogfieldUrl"];
         if (j.contains("roomPassword") && j["roomPassword"].is_string()) roomPassword = j["roomPassword"];
@@ -55,6 +56,7 @@ bool AppConfig::save(const std::string& path) const {
         {"volume", volume},
         {"muted", muted},
         {"depth3d", depth3d},
+        {"battleMotion", battleMotion},
         {"serverProfile", serverProfile},
         {"dogfieldUrl", dogfieldUrl},
         {"roomPassword", roomPassword},

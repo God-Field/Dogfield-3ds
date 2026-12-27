@@ -18,6 +18,7 @@ struct AppConfig {
     int volume = 80;
     bool muted = false;
     float depth3d = 1.0f;
+    bool battleMotion = true; // cards fly and hits shake the board, which the original does not have
     std::string serverProfile = "official"; // "official" or "dogfield"
     std::string dogfieldUrl = "http://192.168.1.100:8787";
     std::string roomPassword;

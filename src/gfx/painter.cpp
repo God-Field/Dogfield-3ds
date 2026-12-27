@@ -76,6 +76,11 @@ void Painter::standing(const std::string& key, float x, float y, float w, float 
     gfx_.draw3DImage(assets_.getSprite(key), x + w / 2, y + h / 2, depth_, w, h, turn, 0.0f, 0.0f, tint);
 }
 
+void Painter::panel(int panel, float w, float h, float x, float y, float scale, float turn, float tilt) const {
+    const uint32_t tint = 0xFFFFFF | (static_cast<uint32_t>(255 * alpha_) << 24);
+    gfx_.draw3DImage(gfx_.panelImage(panel, w, h), x, y, depth_, w * scale, h * scale, turn, tilt, 0.0f, tint);
+}
+
 void Painter::line(const std::string& text, float x, float y, const TextStyle& style, uint32_t color) const {
     if (style.halo) {
         static const int around[8][2] = {{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}};

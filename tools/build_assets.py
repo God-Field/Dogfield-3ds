@@ -12,7 +12,7 @@ import sys
 import tempfile
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ROOT / "vendor" / "Dogfield" / "public"
@@ -124,6 +124,14 @@ def build_icons(tmp: Path) -> list[tuple[str, Path, int, int]]:
             m, r = ICON_SIZE * 4, ICON_SIZE * 4 * 0.98
             ImageDraw.Draw(big).polygon([(m, m - r), (m + r, m), (m, m + r), (m - r, m)], fill=255)
             add("icons/team/diamond", from_alpha(big.resize((ICON_SIZE, ICON_SIZE), Image.Resampling.LANCZOS)))
+
+    # A soft cloud, which drifts over the scenery.
+    cloud = Image.new("L", (128, 64), 0)
+    for x, y, rx, ry, light in [(40, 36, 30, 14, 120), (66, 28, 28, 16, 140), (88, 38, 28, 12, 120), (62, 42, 42, 10, 110)]:
+        puff = Image.new("L", cloud.size, 0)
+        ImageDraw.Draw(puff).ellipse([x - rx, y - ry, x + rx, y + ry], fill=light)
+        cloud = ImageChops.add(cloud, puff.filter(ImageFilter.GaussianBlur(7)))
+    add("icons/cloud", from_alpha(cloud))
 
     # Quarter circles, for smooth rounded rectangles.
     for radius in CORNER_RADII:
