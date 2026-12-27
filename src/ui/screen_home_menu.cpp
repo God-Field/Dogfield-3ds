@@ -63,13 +63,10 @@ void App::updateHome() {
         quit_ = true;
         return;
     }
-    if (input_.pressed(KEY_UP)) homeFocus_ = (homeFocus_ + 2) % 3;
-    if (input_.pressed(KEY_DOWN)) homeFocus_ = (homeFocus_ + 1) % 3;
-    if (input_.pressed(KEY_A)) {
+    updateFocus(160, 114);
+    if (!isFocusOn_ && input_.pressed(KEY_A)) {
         audio_.play("click");
-        if (homeFocus_ == 0) askName();
-        else if (homeFocus_ == 1) submitName();
-        else page_ = Page::Settings;
+        submitName();
     }
 }
 
@@ -87,19 +84,16 @@ void App::renderBottomHome() {
     drawFooter(true);
 
     paint_.text(i18n_.home("userName"), 60, 34, 200, 16, {14, BRAND, true});
-    if (homeFocus_ == 0) drawFocus(60, 52, 200, 26, 5);
     paint_.framed(60, 52, 200, 26, 5, INPUT, OLIVE, 1);
     paint_.text(config_.playerName, 68, 52, 184, 26, {15, BRAND});
     if (press(60, 52, 200, 26, 5)) {
         audio_.play("click");
-        homeFocus_ = 0;
         askName();
     }
 
     const std::string start = isBusy_ ? std::string(1 + static_cast<int>(timeSec_ * 2) % 3, '.') : i18n_.home("setUserName");
-    if (drawPlateButton(40, 88, 240, 52, start, 32, BRAND, MINT, homeFocus_ == 1)) {
+    if (drawPlateButton(40, 88, 240, 52, start, 32, BRAND, MINT)) {
         audio_.play("click");
-        homeFocus_ = 1;
         submitName();
     }
 
@@ -206,8 +200,12 @@ void App::updateMenu() {
         return goHome();
     }
     if (input_.pressed(KEY_Y)) return openBible();
-    if (input_.pressed(KEY_LEFT | KEY_L)) slideMenu(-1);
-    if (input_.pressed(KEY_RIGHT | KEY_R)) slideMenu(1);
+    // Left and right turn the ring, unless the focus went to another button.
+    const float cardY = menuLayout(config_.canReturn()).top + 10;
+    const bool isOnCard = !isFocusOn_ || hasFocusAt(160, cardY);
+    if (input_.pressed(KEY_L) || (isOnCard && input_.pressed(KEY_LEFT))) slideMenu(-1);
+    if (input_.pressed(KEY_R) || (isOnCard && input_.pressed(KEY_RIGHT))) slideMenu(1);
+    updateFocus(160, 100, isOnCard ? KEY_UP | KEY_DOWN : KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT);
     dragMenu();
     if (!(isMenuHeld_ && isMenuDragged_)) {
         menuScroll_ += (menuTarget_ - menuScroll_) * (1.0f - std::exp(-frameMs_ / 80.0f));
@@ -217,7 +215,8 @@ void App::updateMenu() {
         }
     }
     menuFocus_ = modeAt(menuTarget_);
-    if (input_.pressed(KEY_A)) {
+    if (isOnCard && input_.pressed(KEY_A)) {
+        isKeyPress_ = false;
         audio_.play("click");
         enterMode(menuFocus_);
     }
@@ -274,6 +273,7 @@ void App::renderBottomMenu() {
         const bool isPressed = isMenuHeld_ && !isMenuDragged_ && menuHeldX_ >= x && menuHeldX_ <= x + MENU_CARD;
         if (isPressed) paint_.round(x, layout.top, MENU_CARD, layout.height, 16, rgb(0x000000, 48));
     }
+    areas_.push_back({(320 - MENU_CARD) / 2, layout.top, MENU_CARD, layout.height});
     // A dot for each mode. Many of them move closer together.
     const int count = static_cast<int>(menuModes().size());
     const float step = std::min(16.0f, 280.0f / count), size = std::min(8.0f, step * 0.6f);

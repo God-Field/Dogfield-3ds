@@ -52,6 +52,16 @@ void App::answerOffer(bool isBuying) {
     sendRoomAction("submit-command", {{"command", battle_->buildPurchaseCommand(isBuying)}});
 }
 
+bool App::canPlayAgain() const {
+    const bool isOwner = !roomState_.users.empty() && roomState_.users[0].userId == net_.userId();
+    return battle_->isOver() && roomMode_ != "duel" && (!roomIsPrivate_ || isOwner);
+}
+
+void App::playAgain() {
+    audio_.play("click");
+    sendRoomAction("reset-game");
+}
+
 void App::aimAtNextEnemy(int step) {
     const auto enemies = battle_->enemiesOfSelf();
     if (enemies.empty() || battle_->command().phase != CommandPhase::Attack) return;
@@ -74,6 +84,7 @@ void App::updateBattle(float) {
     if (input_.pressed(KEY_START)) return leaveBattle();
 
     if (exchangeOpen_) {
+        updateFocus(161, 76, KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT, true);
         if (input_.pressed(KEY_X)) submitCommand();
         if (input_.pressed(KEY_B) && !battle_->command().chosenIndices.empty()) toggleCard(selectedHandCursor_);
         return;
@@ -84,10 +95,20 @@ void App::updateBattle(float) {
     if (input_.pressed(KEY_R)) aimAtNextEnemy(1);
 
     if (battleTab_ == BattleTab::Chat) {
-        chatScroll_ = std::max(0.0f, chatScroll_ + input_.dragDy);
+        // The Circle Pad scrolls, and the D-pad goes through the buttons.
+        const float pad = std::abs(input_.circle.dy) > 20 ? input_.circle.dy * frameMs_ * 0.0015f : 0.0f;
+        chatScroll_ = std::max(0.0f, chatScroll_ + input_.dragDy + pad);
+        updateFocus(157, 224, KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT);
+    } else if (battleTab_ == BattleTab::Roster) {
+        updateFocus(160, 40);
+    }
+    if (battleTab_ != BattleTab::Hand) {
+        if (input_.pressed(KEY_B)) {
+            audio_.play("click");
+            battleTab_ = BattleTab::Hand;
+        }
         return;
     }
-    if (battleTab_ != BattleTab::Hand) return;
 
     const int count = static_cast<int>(battle_->hand().size()) + (battle_->tradeCard() ? 1 : 0);
     if (count > 0) {
@@ -102,9 +123,11 @@ void App::updateBattle(float) {
         if (input_.pressed(KEY_A)) toggleCard(cursor);
     }
     if (input_.pressed(KEY_X)) {
-        if (battle_->command().phase == CommandPhase::Purchase) answerOffer(true);
+        if (canPlayAgain()) playAgain();
+        else if (battle_->command().phase == CommandPhase::Purchase) answerOffer(true);
         else submitCommand();
     }
+    if (input_.pressed(KEY_B) && battle_->command().phase == CommandPhase::Purchase) answerOffer(false);
 }
 
 void App::renderBottomBattle() {
@@ -332,12 +355,8 @@ void App::drawActions() {
     }
 
     const float left = 4, width = 312;
-    const bool isOwner = !roomState_.users.empty() && roomState_.users[0].userId == net_.userId();
-    if (battle_->isOver() && roomMode_ != "duel" && (!roomIsPrivate_ || isOwner)) {
-        if (drawMainAction(left, ACTIONS_TOP, width, ACTIONS_HEIGHT, i18n_.game("resetGame"), true)) {
-            audio_.play("click");
-            sendRoomAction("reset-game");
-        }
+    if (canPlayAgain()) {
+        if (drawMainAction(left, ACTIONS_TOP, width, ACTIONS_HEIGHT, i18n_.game("resetGame"), true)) playAgain();
         return;
     }
     if (!battle_->isOwnTurn()) {

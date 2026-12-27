@@ -10,6 +10,7 @@ struct InputState {
     uint32_t down = 0;
     uint32_t held = 0;
     uint32_t up = 0;
+    uint32_t repeats = 0; // like down, and again and again while a button is held
 
     bool touchDown = false;
     bool touchHeld = false;
@@ -25,6 +26,7 @@ struct InputState {
     void update();
     bool tapped(float x, float y, float w, float h) const;
     bool pressed(uint32_t key) const { return (down & key) != 0; }
+    bool repeated(uint32_t key) const { return (repeats & key) != 0; }
 };
 
 bool showKeyboard(const std::string& hint, const std::string& initial, int maxLen, std::string& outText);

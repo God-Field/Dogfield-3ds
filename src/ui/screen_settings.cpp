@@ -18,6 +18,8 @@ static std::string motionLabel(const std::string& language) {
 }
 
 void App::updateSettings() {
+    if (input_.pressed(KEY_Y)) return openBible();
+    updateFocus(160, 42);
     if (!input_.pressed(KEY_B)) return;
     audio_.play("click");
     page_ = signedInOnce_ ? Page::Menu : Page::Home;

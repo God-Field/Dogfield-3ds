@@ -27,14 +27,18 @@ void App::updateRoom(float dtMs) {
 
     if (roomMode_ == "training") {
         const Rules rules = Rules::defaults();
-        if (input_.pressed(KEY_LEFT)) trainingPlayers_ = std::max(rules.minPlayers, trainingPlayers_ - 1);
-        if (input_.pressed(KEY_RIGHT)) trainingPlayers_ = std::min(rules.maxPlayers, trainingPlayers_ + 1);
-        if (input_.pressed(KEY_A) || input_.pressed(KEY_X)) startTraining();
+        // Left and right change the number of players, unless the focus is on a bar.
+        const bool isInMiddle = !isFocusOn_ || !hasFocus_ || (focus_.y > 22 && focus_.y < 218);
+        if (isInMiddle && input_.repeated(KEY_LEFT)) trainingPlayers_ = std::max(rules.minPlayers, trainingPlayers_ - 1);
+        if (isInMiddle && input_.repeated(KEY_RIGHT)) trainingPlayers_ = std::min(rules.maxPlayers, trainingPlayers_ + 1);
+        updateFocus(160, 171, isInMiddle ? KEY_UP | KEY_DOWN : KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT);
+        if (input_.pressed(KEY_X) || (!isFocusOn_ && input_.pressed(KEY_A))) startTraining();
         return;
     }
     if (roomIsPrivate_) {
         const bool isOwner = !roomState_.users.empty() && roomState_.users[0].userId == net_.userId();
-        if (input_.pressed(KEY_A)) {
+        updateFocus(46, 74);
+        if (!isFocusOn_ && input_.pressed(KEY_A)) {
             audio_.play("click");
             sendRoomAction("make-entry", {{"team", 0}});
         }

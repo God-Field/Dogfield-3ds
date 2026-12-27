@@ -99,8 +99,14 @@ private:
     Sheet sheet_ = Sheet::None;
     bool areTapsBlocked_ = false; // the page under a sheet does not react
 
+    // Everything that can be pressed can also be reached with the D-pad. Drawing collects the areas.
+    struct Area { float x = 0, y = 0, w = 0, h = 0; };
+    std::vector<Area> areas_;
+    Area focus_;
+    bool isFocusOn_ = false, isFocusUsed_ = false, hasFocus_ = false, isKeyPress_ = false, canRepeat_ = false, wereKeysLast_ = true;
+    int focusScreen_ = -1;
+
     // Home / Menu / Duel state
-    int homeFocus_ = 0;
     int menuFocus_ = 0;
     // The modes pass by in a ring. Positions count cards and go on past the last one.
     float menuScroll_ = 0.0f;
@@ -206,6 +212,14 @@ private:
     // Touch
     bool taps(float x, float y, float w, float h) const;
     /** Darkens what was drawn there while it is held, and tells when it is tapped. */
+    /**
+     * Moves the focus between the areas of this screen, and presses the one that has it with A.
+     * It starts at the area nearest to (x, y). `keys` are the directions that move it.
+     */
+    void updateFocus(float x, float y, uint32_t keys = KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT, bool isRepeating = false);
+    bool hasFocusAt(float x, float y) const;
+    int screenId() const;
+    void drawFocusRing();
     bool press(float x, float y, float w, float h, float radius);
 
     // Shared parts (widgets.cpp)
@@ -275,6 +289,8 @@ private:
     void renderBottomBattle();
     void drawBattleBar();
     void drawHand();
+    bool canPlayAgain() const;
+    void playAgain();
     void moveHand();
     int slotAt(float x, float y) const;
     void drawHandCard(const HandCard& card, bool isTrade, float x, float y, float size, float labelHeight, bool isFocused, bool isDisabled);

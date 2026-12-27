@@ -69,6 +69,9 @@ void App::update(float dtMs) {
     }
 
     input_.update();
+    isFocusUsed_ = isKeyPress_ = false;
+    if (input_.touchDown) wereKeysLast_ = false;
+    else if (input_.down) wereKeysLast_ = true;
     if (input_.pressed(KEY_SELECT) && page_ != Page::Room) {
         // Quick toggle 3D depth multiplier
         config_.depth3d = (config_.depth3d > 0.5f) ? 0.0f : 1.0f;
@@ -92,7 +95,9 @@ void App::update(float dtMs) {
         if (input_.pressed(KEY_B)) {
             audio_.play("click");
             sheet_ = Sheet::None;
+            return;
         }
+        updateFocus(sheet_ == Sheet::Language ? 90 : 60, 60);
         return;
     }
     if (bibleOpen_) {
@@ -400,6 +405,7 @@ void App::render() {
 
     // Bottom screen. A sheet that opens now reacts from the next frame on, not to the same tap.
     gfx_.beginBottom();
+    areas_.clear();
     const Sheet sheet = sheet_;
     areTapsBlocked_ = sheet != Sheet::None;
     if (bibleOpen_) {
@@ -415,6 +421,7 @@ void App::render() {
     }
     areTapsBlocked_ = false;
     if (sheet != Sheet::None) drawSheet(sheet);
+    drawFocusRing();
 
     gfx_.endFrame();
 }

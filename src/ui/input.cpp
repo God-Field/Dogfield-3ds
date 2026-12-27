@@ -4,7 +4,11 @@
 namespace gf {
 
 void InputState::update() {
+    // Counted in scans, one per frame. Setting it starts the count again, so only once.
+    static const bool isReady = (hidSetRepeatParameters(20, 5), true);
+    (void)isReady;
     hidScanInput();
+    repeats = hidKeysDownRepeat();
     down = hidKeysDown();
     held = hidKeysHeld();
     up   = hidKeysUp();

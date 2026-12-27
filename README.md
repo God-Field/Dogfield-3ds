@@ -27,9 +27,10 @@ A native C++20 Nintendo (New) 3DS client for [God-Field/Dogfield](https://github
 | **D-Pad / Circle Pad** | Slide to the next mode, move the focus, or the cursor in the hand (and with the D-Pad in the Bible) |
 | **Circle Pad in the Bible** | Turn the card or the guardian in 3D |
 | **Touch a card** | A short tap chooses it. Hold it, or slide over the hand, to read it on the top screen |
+| **D-Pad + A** | Outside of the hand, an orange frame goes from button to button, and A presses it. This works in every menu, in Settings, in rooms, in the roster and in Exchange, where holding A repeats |
 | **A** | Confirm / choose or put back a card |
-| **B** | Back / close a sheet |
-| **X** | Submit the command / start the game (room owner) |
+| **B** | Back / close a sheet / return to the hand / do not buy an offer |
+| **X** | Submit the command / buy an offer / start the game (room owner) / start again after a battle |
 | **Y** | Open or close the Bible |
 | **L / R** | Slide to the next mode / aim at the previous or next enemy / change the Bible page |
 | **ZL / ZR** | Show the hand / the roster and the chat |

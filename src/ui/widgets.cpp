@@ -15,7 +15,83 @@ bool App::taps(float x, float y, float w, float h) const {
 bool App::press(float x, float y, float w, float h, float radius) {
     const bool isHeld = !areTapsBlocked_ && input_.touchHeld && input_.touchX >= x && input_.touchX <= x + w && input_.touchY >= y && input_.touchY <= y + h;
     if (isHeld) paint_.round(x, y, w, h, radius, rgb(0x000000, 48));
+    if (areTapsBlocked_) return false;
+    areas_.push_back({x, y, w, h});
+    if (isKeyPress_ && focus_.x == x && focus_.y == y && focus_.w == w && focus_.h == h) {
+        isKeyPress_ = false;
+        return true;
+    }
     return taps(x, y, w, h);
+}
+
+/** Tells the screens apart, each of which starts with a focus of its own. */
+int App::screenId() const {
+    if (sheet_ != Sheet::None) return 1000 + static_cast<int>(sheet_);
+    const int room = page_ != Page::Room ? 0 : !battle_ ? 1 : 2 + static_cast<int>(battleTab_) * 2 + (exchangeOpen_ ? 1 : 0);
+    return static_cast<int>(page_) * 20 + room;
+}
+
+bool App::hasFocusAt(float x, float y) const {
+    return isFocusOn_ && hasFocus_ && x >= focus_.x && x <= focus_.x + focus_.w && y >= focus_.y && y <= focus_.y + focus_.h;
+}
+
+void App::updateFocus(float x, float y, uint32_t keys, bool isRepeating) {
+    isFocusUsed_ = true;
+    if (focusScreen_ != screenId()) {
+        // The areas are those of the former screen. Nothing dangerous is ready to be pressed at once.
+        focusScreen_ = screenId();
+        areas_.clear();
+        hasFocus_ = canRepeat_ = false;
+        isFocusOn_ = wereKeysLast_ && sheet_ != Sheet::DeleteAccount && sheet_ != Sheet::Abandon;
+        return;
+    }
+    if (input_.touchDown) isFocusOn_ = false;
+    if (areas_.empty()) return;
+
+    // What was there may have moved, or gone.
+    if (hasFocus_) x = focus_.x + focus_.w / 2, y = focus_.y + focus_.h / 2;
+    focus_ = *std::min_element(areas_.begin(), areas_.end(), [&](const Area& a, const Area& b) {
+        auto away = [&](const Area& area) { return std::hypot(area.x + area.w / 2 - x, area.y + area.h / 2 - y); };
+        return away(a) < away(b);
+    });
+    hasFocus_ = true;
+
+    int dx = 0, dy = 0;
+    if (input_.repeated(KEY_LEFT & keys)) dx = -1;
+    else if (input_.repeated(KEY_RIGHT & keys)) dx = 1;
+    else if (input_.repeated(KEY_UP & keys)) dy = -1;
+    else if (input_.repeated(KEY_DOWN & keys)) dy = 1;
+    if (dx || dy) {
+        if (!isFocusOn_) {
+            isFocusOn_ = true;
+            return;
+        }
+        // The next one in this direction, and rather one straight ahead
+        const Area from = focus_;
+        float best = 1e9f;
+        for (const Area& area : areas_) {
+            const float overX = area.x + area.w / 2 - from.x - from.w / 2, overY = area.y + area.h / 2 - from.y - from.h / 2;
+            const float ahead = dx ? overX * dx : overY * dy;
+            if (ahead < 2) continue;
+            const float gapX = std::max({0.0f, area.x - from.x - from.w, from.x - area.x - area.w}), gapY = std::max({0.0f, area.y - from.y - from.h, from.y - area.y - area.h});
+            // Buttons beside each other are not above each other.
+            const float clear = dx > 0 ? area.x - from.x - from.w : dx < 0 ? from.x - area.x - area.w : dy > 0 ? area.y - from.y - from.h : from.y - area.y - area.h;
+            // Left and right stay in the row.
+            if (clear < -1 || (dx && gapY > 4)) continue;
+            const float score = (dx ? gapX + gapY * 4 : gapY + gapX * 4) + std::fabs(dx ? overY : overX) * 0.1f;
+            if (score < best) best = score, focus_ = area;
+        }
+    }
+    // The press that opened this screen does not go on in it.
+    canRepeat_ |= input_.pressed(KEY_A);
+    if (isFocusOn_ && (input_.pressed(KEY_A) || (isRepeating && canRepeat_ && input_.repeated(KEY_A)))) isKeyPress_ = true;
+}
+
+void App::drawFocusRing() {
+    if (!isFocusUsed_ || !isFocusOn_ || !hasFocus_) return;
+    const float x = focus_.x - 2, y = focus_.y - 2, w = focus_.w + 4, h = focus_.h + 4;
+    for (float top : {y, y + h - 3}) paint_.rect(x + 2, top, w - 4, 3, ORANGE);
+    for (float left : {x, x + w - 3}) paint_.rect(left, y + 2, 3, h - 4, ORANGE);
 }
 
 void App::drawBackdrop(const std::string& name, bool isBottom) {
@@ -67,7 +143,7 @@ void App::drawFooter(bool hasSettings) {
     // Ten steps of volume. The speaker mutes.
     const float left = 236;
     paint_.icon(config_.muted ? "icons/muted" : "icons/volume", left - 18, 221, 16, MINT);
-    if (taps(left - 24, 218, 24, 22)) {
+    if (press(left - 22, 219, 20, 20, 4)) {
         config_.muted = !config_.muted;
         audio_.setMuted(config_.muted);
         audio_.play("click");
@@ -76,7 +152,7 @@ void App::drawFooter(bool hasSettings) {
     for (int step = 0; step < 10; ++step) {
         const bool isOn = !config_.muted && config_.volume > step * 10;
         paint_.rect(left + step * 8, 222, 7, 14, isOn ? MINT : rgb(0xeeffee, 80));
-        if (taps(left + step * 8, 218, 8, 22)) {
+        if (press(left + step * 8, 219, 8, 20, 0)) {
             config_.volume = (step + 1) * 10;
             config_.muted = false;
             audio_.setMuted(false);
@@ -93,7 +169,7 @@ void App::drawFocus(float x, float y, float w, float h, float radius) {
 
 bool App::drawMainAction(float x, float y, float w, float h, const std::string& label, bool isFocused, bool isEnabled) {
     const float radius = std::min(12.0f, h / 3);
-    if (isFocused && isEnabled) drawFocus(x, y, w, h, radius);
+    if (isFocused && isEnabled && !isFocusOn_) drawFocus(x, y, w, h, radius);
     paint_.framed(x, y, w, h, radius, CREAM_YELLOW, TAN, h > 30 ? 3 : 2);
     paint_.text(label, x + 8, y, w - 16, h, {std::min(28.0f, h * 0.62f), TEXT, true, Align::Center});
     if (!isEnabled) {
