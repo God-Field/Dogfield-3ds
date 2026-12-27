@@ -1,0 +1,195 @@
+#include "http_client.hpp"
+#include <sys/select.h>
+#include <curl/curl.h>
+
+namespace gf {
+
+void HttpClient::initGlobal() {
+    curl_global_init(CURL_GLOBAL_ALL);
+}
+
+void HttpClient::cleanupGlobal() {
+    curl_global_cleanup();
+}
+
+std::string HttpClient::urlEncode(const std::string& value) {
+    CURL* curl = curl_easy_init();
+    if (!curl) return value;
+    char* esc = curl_easy_escape(curl, value.c_str(), static_cast<int>(value.size()));
+    std::string out = esc ? esc : value;
+    if (esc) curl_free(esc);
+    curl_easy_cleanup(curl);
+    return out;
+}
+
+static size_t writeToString(void* ptr, size_t size, size_t nmemb, void* userdata) {
+    auto* str = static_cast<std::string*>(userdata);
+    size_t bytes = size * nmemb;
+    str->append(static_cast<const char*>(ptr), bytes);
+    return bytes;
+}
+
+static void configureTls(CURL* curl, const std::string& url) {
+    if (url.rfind("https://", 0) == 0) {
+        curl_easy_setopt(curl, CURLOPT_CAINFO, "romfs:/cacert.pem");
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+    }
+}
+
+HttpResponse HttpClient::request(
+    const std::string& method,
+    const std::string& url,
+    const std::vector<std::pair<std::string, std::string>>& headers,
+    const std::string& body,
+    long timeoutMs)
+{
+    HttpResponse resp;
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        resp.error = "curl_easy_init failed";
+        return resp;
+    }
+
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 5000L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, timeoutMs);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
+    configureTls(curl, url);
+
+    if (method == "POST") {
+        curl_easy_setopt(curl, CURLOPT_POST, 1L);
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.data());
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
+    } else if (method == "DELETE") {
+        curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "DELETE");
+        if (!body.empty()) {
+            curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.data());
+            curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
+        }
+    } else if (method != "GET") {
+        curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method.c_str());
+    }
+
+    struct curl_slist* slist = nullptr;
+    for (const auto& [k, v] : headers) {
+        std::string line = k + ": " + v;
+        slist = curl_slist_append(slist, line.c_str());
+    }
+    if (slist) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, slist);
+
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeToString);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &resp.body);
+
+    CURLcode res = curl_easy_perform(curl);
+    if (res != CURLE_OK) {
+        resp.error = curl_easy_strerror(res);
+    }
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &resp.statusCode);
+
+    if (slist) curl_slist_free_all(slist);
+    curl_easy_cleanup(curl);
+    return resp;
+}
+
+struct SseContext {
+    const std::atomic<bool>* stopFlag = nullptr;
+    std::string buffer;
+    std::string curEvent;
+    std::string curData;
+    std::function<void(const std::string&, const std::string&)> onEvent;
+};
+
+static size_t sseWriteCallback(void* ptr, size_t size, size_t nmemb, void* userdata) {
+    auto* ctx = static_cast<SseContext*>(userdata);
+    if (ctx->stopFlag && ctx->stopFlag->load()) return 0;
+    size_t bytes = size * nmemb;
+    ctx->buffer.append(static_cast<const char*>(ptr), bytes);
+
+    size_t pos = 0;
+    while (true) {
+        size_t nl = ctx->buffer.find('\n', pos);
+        if (nl == std::string::npos) break;
+        std::string line = ctx->buffer.substr(pos, nl - pos);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        pos = nl + 1;
+
+        if (line.empty()) {
+            if (!ctx->curData.empty() || !ctx->curEvent.empty()) {
+                if (!ctx->curData.empty() && ctx->curData.back() == '\n') ctx->curData.pop_back();
+                ctx->onEvent(ctx->curEvent.empty() ? "message" : ctx->curEvent, ctx->curData);
+                ctx->curEvent.clear();
+                ctx->curData.clear();
+            }
+        } else if (line[0] == ':') {
+            // comment / heartbeat
+        } else if (line.rfind("event:", 0) == 0) {
+            ctx->curEvent = line.substr(6);
+            if (!ctx->curEvent.empty() && ctx->curEvent[0] == ' ') ctx->curEvent.erase(0, 1);
+        } else if (line.rfind("data:", 0) == 0) {
+            std::string d = line.substr(5);
+            if (!d.empty() && d[0] == ' ') d.erase(0, 1);
+            ctx->curData += d + "\n";
+        }
+    }
+    if (pos > 0) ctx->buffer.erase(0, pos);
+    return bytes;
+}
+
+static int sseProgressCallback(void* clientp, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+    auto* ctx = static_cast<SseContext*>(clientp);
+    if (ctx->stopFlag && ctx->stopFlag->load()) return 1;
+    return 0;
+}
+
+bool HttpClient::streamSse(
+    const std::string& url,
+    const std::vector<std::pair<std::string, std::string>>& headers,
+    const std::atomic<bool>* stopFlag,
+    const std::function<void(const std::string& eventName, const std::string& data)>& onEvent,
+    long* outStatus)
+{
+    CURL* curl = curl_easy_init();
+    if (!curl) return false;
+
+    SseContext ctx;
+    ctx.stopFlag = stopFlag;
+    ctx.onEvent = onEvent;
+
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 5000L);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 35L);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
+    configureTls(curl, url);
+
+    struct curl_slist* slist = nullptr;
+    slist = curl_slist_append(slist, "Accept: text/event-stream");
+    for (const auto& [k, v] : headers) {
+        std::string line = k + ": " + v;
+        slist = curl_slist_append(slist, line.c_str());
+    }
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, slist);
+
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, sseWriteCallback);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, sseProgressCallback);
+    curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &ctx);
+
+    CURLcode res = curl_easy_perform(curl);
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    if (outStatus) *outStatus = status;
+
+    curl_slist_free_all(slist);
+    curl_easy_cleanup(curl);
+
+    if (stopFlag && stopFlag->load()) return true;
+    return (res == CURLE_OK) && (status >= 200 && status < 300);
+}
+
+} // namespace gf

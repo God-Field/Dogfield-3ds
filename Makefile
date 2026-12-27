@@ -1,0 +1,105 @@
+DEVKITPRO ?= /opt/devkitpro
+DEVKITARM ?= $(DEVKITPRO)/devkitARM
+PORTLIBS  := $(DEVKITPRO)/portlibs/3ds
+LIBCTRU   := $(DEVKITPRO)/libctru
+
+PREFIX  := $(DEVKITARM)/bin/arm-none-eabi-
+CXX     := $(PREFIX)g++
+AS      := $(PREFIX)as
+LD      := $(PREFIX)g++
+
+PICASSO    := $(DEVKITPRO)/tools/bin/picasso
+BIN2S      := $(DEVKITPRO)/tools/bin/bin2s
+SMDHTOOL   := $(DEVKITPRO)/tools/bin/smdhtool
+3DSXTOOL   := $(DEVKITPRO)/tools/bin/3dsxtool
+BANNERTOOL := bannertool
+MAKEROM    := makerom
+
+TARGET   := godfield-3ds
+BUILD    := build
+
+ARCH     := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
+INCLUDES := -Isrc -Ithird_party -I$(BUILD) -I$(LIBCTRU)/include -I$(PORTLIBS)/include
+DEFINES  := -D__3DS__ -DCURL_STATICLIB
+CXXFLAGS := -O2 -Wall -Wextra -Wno-missing-field-initializers -Wno-psabi -std=c++17 -ffunction-sections -fdata-sections $(ARCH) $(DEFINES) $(INCLUDES)
+LDFLAGS  := -specs=3dsx.specs $(ARCH) -Wl,-Map,$(BUILD)/$(TARGET).map -Wl,--gc-sections
+LIBS     := -L$(PORTLIBS)/lib -L$(LIBCTRU)/lib -lcitro2d -lcitro3d -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lz -lctru -lm
+
+SRCS := \
+	src/main.cpp \
+	src/game/catalog.cpp \
+	src/game/i18n.cpp \
+	src/game/decode.cpp \
+	src/game/rules_engine.cpp \
+	src/game/battle_director.cpp \
+	src/net/config.cpp \
+	src/net/http_client.cpp \
+	src/net/dogfield_backend.cpp \
+	src/net/official_backend.cpp \
+	src/net/net_manager.cpp \
+	src/audio/audio_manager.cpp \
+	src/gfx/assets.cpp \
+	src/gfx/stereo_renderer.cpp \
+	src/ui/input.cpp \
+	src/ui/app.cpp \
+	src/ui/screen_home_menu.cpp \
+	src/ui/screen_room_battle.cpp
+
+OBJS := $(patsubst src/%.cpp,$(BUILD)/obj/%.o,$(SRCS))
+SHBIN_O := $(BUILD)/card3d_shbin.o
+
+.PHONY: all 3dsx cia assets test clean
+
+all: 3dsx cia
+
+3dsx: $(BUILD)/$(TARGET).3dsx
+
+cia: $(BUILD)/$(TARGET).cia
+
+assets:
+	python3 tools/build_assets.py
+
+test:
+	@mkdir -p $(BUILD)
+	g++ -std=c++17 -O2 -Wall -Wextra -Wno-missing-field-initializers -Isrc -Ithird_party \
+		tests/test_core.cpp \
+		src/game/catalog.cpp \
+		src/game/i18n.cpp \
+		src/game/decode.cpp \
+		src/game/rules_engine.cpp \
+		src/game/battle_director.cpp \
+		src/net/config.cpp \
+		-o $(BUILD)/test_core
+	$(BUILD)/test_core
+
+$(BUILD)/card3d.shbin: shaders/card3d.v.pica
+	@mkdir -p $(BUILD)
+	$(PICASSO) -o $@ $<
+
+$(BUILD)/card3d_shbin.h $(BUILD)/card3d_shbin.s: $(BUILD)/card3d.shbin
+	$(BIN2S) -a 4 -H $(BUILD)/card3d_shbin.h $< > $(BUILD)/card3d_shbin.s
+
+$(SHBIN_O): $(BUILD)/card3d_shbin.s
+	$(AS) -o $@ $<
+
+$(BUILD)/obj/%.o: src/%.cpp $(BUILD)/card3d_shbin.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/$(TARGET).elf: $(OBJS) $(SHBIN_O)
+	$(LD) $(LDFLAGS) $^ $(LIBS) -o $@
+
+$(BUILD)/$(TARGET).smdh: meta/icon.png
+	$(SMDHTOOL) --create "God Field" "God Field / Dogfield 3DS Client" "God-Field" $< $@
+
+$(BUILD)/$(TARGET).3dsx: $(BUILD)/$(TARGET).elf $(BUILD)/$(TARGET).smdh
+	$(3DSXTOOL) $< $@ --romfs=romfs --smdh=$(BUILD)/$(TARGET).smdh
+
+$(BUILD)/banner.bnr: meta/banner.png meta/banner.wav
+	$(BANNERTOOL) makebanner -i meta/banner.png -a meta/banner.wav -o $@
+
+$(BUILD)/$(TARGET).cia: $(BUILD)/$(TARGET).elf $(BUILD)/$(TARGET).smdh $(BUILD)/banner.bnr meta/app.rsf
+	$(MAKEROM) -f cia -o $@ -elf $(BUILD)/$(TARGET).elf -rsf meta/app.rsf -icon $(BUILD)/$(TARGET).smdh -banner $(BUILD)/banner.bnr
+
+clean:
+	rm -rf $(BUILD)

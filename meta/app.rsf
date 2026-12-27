@@ -1,0 +1,176 @@
+BasicInfo:
+  Title                   : "God Field"
+  CompanyCode             : "GF"
+  ProductCode             : "CTR-P-GF3D"
+  ContentType             : Application
+  Logo                    : Homebrew
+
+TitleInfo:
+  UniqueId                : 0x0F6F3D
+  Category                : Application
+
+Option:
+  UseOnSD                 : true
+  EnableCompress          : true
+  FreeProductCode         : true
+  EnableCrypt             : false
+  MediaFootPadding        : false
+
+RomFs:
+  RootPath                : romfs
+
+AccessControlInfo:
+  IdealProcessor          : 0
+  AffinityMask            : 1
+  Priority                : 16
+  MaxCpu                  : 0x9E
+  CoreVersion             : 2
+  DescVersion             : 2
+  ReleaseKernelMajor      : "02"
+  ReleaseKernelMinor      : "33"
+  MemoryType              : Application
+  HandleTableSize         : 512
+  SystemMode              : 64MB
+  SystemModeExt           : 124MB
+  CpuSpeed                : 804MHz
+  EnableL2Cache           : true
+  CanAccessCore2          : true
+  UseExtSaveData          : false
+  FileSystemAccess:
+    - DirectSdmc
+  IoAccessControl:
+    - FsMountNand
+    - FsMountNandRoWrite
+    - FsMountTwln
+    - FsMountWnand
+    - FsMountCardSpi
+    - UseSdif3
+    - CreateSeed
+    - UseCardSpi
+  SystemCallAccess:
+    ControlMemory: 1
+    QueryMemory: 2
+    ExitProcess: 3
+    GetProcessAffinityMask: 4
+    SetProcessAffinityMask: 5
+    SetProcessIdealProcessor: 6
+    GetProcessIdealProcessor: 7
+    CreateThread: 8
+    ExitThread: 9
+    SleepThread: 10
+    GetThreadPriority: 11
+    SetThreadPriority: 12
+    GetThreadAffinityMask: 13
+    SetThreadAffinityMask: 14
+    GetThreadIdealProcessor: 15
+    SetThreadIdealProcessor: 16
+    GetCurrentProcessorNumber: 17
+    Run: 18
+    CreateMutex: 19
+    ReleaseMutex: 20
+    CreateSemaphore: 21
+    ReleaseSemaphore: 22
+    CreateEvent: 23
+    SignalEvent: 24
+    ClearEvent: 25
+    CreateTimer: 26
+    SetTimer: 27
+    CancelTimer: 28
+    ClearTimer: 29
+    CreateAddressArbiter: 30
+    ArbitrateAddress: 31
+    CloseHandle: 32
+    WaitSynchronization1: 33
+    WaitSynchronizationN: 34
+    SignalAndWait: 35
+    DuplicateHandle: 36
+    GetSystemTick: 37
+    GetHandleInfo: 38
+    GetSystemInfo: 39
+    GetProcessInfo: 40
+    GetThreadInfo: 41
+    ConnectToPort: 42
+    SendSyncRequest1: 43
+    SendSyncRequest2: 44
+    SendSyncRequest3: 45
+    SendSyncRequest4: 46
+    SendSyncRequest: 47
+    OpenProcess: 48
+    GetProcessId: 49
+    GetProcessIdOfThread: 50
+    GetThreadId: 51
+    GetResourceLimit: 52
+    GetResourceLimitLimitValues: 53
+    GetResourceLimitCurrentValues: 54
+    GetThreadContext: 55
+    Break: 56
+    OutputDebugString: 57
+    ControlPerformanceCounter: 58
+    CreateMemoryBlock: 71
+    MapMemoryBlock: 72
+    UnmapMemoryBlock: 73
+  ServiceAccessControl:
+    - APT:U
+    - ac:u
+    - am:net
+    - boss:U
+    - cam:u
+    - cecd:u
+    - cfg:u
+    - dlp:FKCL
+    - dsp::DSP
+    - frd:u
+    - fs:USER
+    - gsp::Gpu
+    - hid:USER
+    - http:C
+    - ir:rst
+    - ir:u
+    - mic:u
+    - ndm:u
+    - news:u
+    - nfc:u
+    - nim:aoc
+    - nwm::UDS
+    - ptm:u
+    - ptm:sysm
+    - pxi:dev
+    - soc:U
+    - ssl:C
+    - y2r:u
+
+SystemControlInfo:
+  SaveDataSize: 0K
+  RemasterVersion: 0
+  StackSize: 0x40000
+  Dependency:
+    ac: 0x0004013000002402
+    am: 0x0004013000001502
+    boss: 0x0004013000003402
+    camera: 0x0004013000001602
+    cecd: 0x0004013000002602
+    cfg: 0x0004013000001702
+    codec: 0x0004013000001802
+    csnd: 0x0004013000002702
+    dlp: 0x0004013000002802
+    dsp: 0x0004013000001a02
+    friends: 0x0004013000003202
+    gpio: 0x0004013000001b02
+    gsp: 0x0004013000001c02
+    hid: 0x0004013000001d02
+    http: 0x0004013000002902
+    i2c: 0x0004013000001e02
+    ir: 0x0004013000003302
+    mcu: 0x0004013000001f02
+    mic: 0x0004013000002002
+    ndm: 0x0004013000002b02
+    news: 0x0004013000003502
+    nim: 0x0004013000002c02
+    nwm: 0x0004013000002d02
+    pdn: 0x0004013000002102
+    ps: 0x0004013000003102
+    ptm: 0x0004013000002202
+    ro: 0x0004013000003702
+    socket: 0x0004013000002e02
+    spi: 0x0004013000002302
+    ssl: 0x0004013000002f02

@@ -1,0 +1,180 @@
+#include <cassert>
+#include <fstream>
+#include <iostream>
+#include "game/types.hpp"
+#include "game/catalog.hpp"
+#include "game/i18n.hpp"
+#include "game/decode.hpp"
+#include "game/rules_engine.hpp"
+#include "game/battle_director.hpp"
+#include "net/config.hpp"
+
+using namespace gf;
+
+static nlohmann::json loadJsonFile(const std::string& path) {
+    std::ifstream f(path);
+    assert(f.is_open());
+    nlohmann::json j;
+    f >> j;
+    return j;
+}
+
+int main() {
+    std::cout << "1. Loading romfs/i18n/en.json & ja.json...\n";
+    auto enJson = loadJsonFile("romfs/i18n/en.json");
+    auto jaJson = loadJsonFile("romfs/i18n/ja.json");
+
+    ItemCatalog catalog;
+    catalog.loadFromJson(enJson["items"]);
+    assert(catalog.size() >= 290);
+    assert(catalog.requireModel(1).ability == "discard");
+    assert(catalog.requireModel(2).ability == "sacrifice");
+
+    I18n i18n;
+    assert(i18n.loadFromJson(enJson, jaJson));
+    assert(!i18n.game("pray").empty());
+    assert(i18n.modeName("duel").size() > 0);
+
+    std::cout << "2. Testing Firestore REST decoding...\n";
+    nlohmann::json fsDoc = {
+        {"updateTime", "2026-12-27T00:00:00Z"},
+        {"fields", {
+            {"isLocked", {{"booleanValue", true}}},
+            {"tiebreakGF", {{"integerValue", "40"}}},
+            {"users", {{"arrayValue", {{"values", {
+                {{"mapValue", {{"fields", {
+                    {"id", {{"stringValue", "uid1"}}},
+                    {"name", {{"stringValue", "Alice"}}}
+                }}}}}
+            }}}}}}
+        }}
+    };
+    auto decoded = decodeFirestoreDocument(fsDoc);
+    auto lobby = decodeLobbyState(decoded);
+    assert(lobby.isLocked == true);
+    assert(lobby.tiebreakGF == 40);
+    assert(lobby.users.size() == 1);
+    assert(lobby.users[0].userId == "uid1");
+    assert(lobby.users[0].displayName == "Alice");
+
+    std::cout << "3. Testing calculations, validation, and element matching...\n";
+    assert(combineElements("fire", "fire") == "fire");
+    assert(combineElements("fire", "light") == "fire");
+    assert(combineElements("fire", "water") == "");
+    assert(combineElements("fire", "darkness") == "");
+
+    // Find a fire weapon and a water armor
+    const ItemDefinition* fireSword = nullptr;
+    const ItemDefinition* waterShield = nullptr;
+    const ItemDefinition* woodShield = nullptr;
+    for (const auto& m : catalog.models()) {
+        if (!fireSword && m.category == "weapons" && m.element == "fire" && m.attack > 0) fireSword = &m;
+        if (!waterShield && m.category == "armor" && m.element == "water" && m.defense > 0) waterShield = &m;
+        if (!woodShield && m.category == "armor" && m.element == "wood" && m.defense > 0) woodShield = &m;
+    }
+    assert(fireSword && waterShield && woodShield);
+    assert(waterShield->matchesCommandElement("fire") == true);
+    assert(woodShield->matchesCommandElement("fire") == false);
+
+    // Flash curse restricts defense to 1 card
+    CommandSelectionContext defCtx;
+    defCtx.mode = CommandMode::Defense;
+    defCtx.hasFlashCurse = true;
+    defCtx.incomingAttack = IncomingAttackContext{{fireSword}, true};
+    assert(canApplyCommand({}, *waterShield, defCtx) == true);
+    assert(canApplyCommand({waterShield}, *waterShield, defCtx) == false);
+
+    // Command payload wire format
+    auto wire = createCommandPayload({{10, 20}, std::nullopt, std::nullopt, 2, std::nullopt});
+    assert(wire["itemIds"].size() == 2);
+    assert(wire["targetPlayerId"] == 2);
+    assert(!wire.contains("bought"));
+
+    std::cout << "4. Testing BattleSession & Director replay...\n";
+    Rules rules = Rules::defaults();
+    BattleSession session(catalog, rules, "u1", false);
+
+    nlohmann::json snap1 = {
+        {"updateCount", 1},
+        {"gf", 0},
+        {"tiebreakGF", 40},
+        {"attackTurnPlayerId", 1},
+        {"isOver", false},
+        {"players", {
+            {{"id", 1}, {"userId", "u1"}, {"name", "Alice"}, {"team", 0}, {"hp", 40}, {"mp", 10}, {"cp", 20}},
+            {{"id", 2}, {"userId", "u2"}, {"name", "Bob"}, {"team", 0}, {"hp", 40}, {"mp", 10}, {"cp", 20}}
+        }},
+        {"events", {
+            {{"action", "startGame"}, {"itemCount", 2}},
+            {{"action", "gift"}, {"playerId", 1}, {"item", {{"id", 101}, {"modelId", fireSword->id}, {"fakeModelId", 0}, {"used", false}}}},
+            {{"action", "gift"}, {"playerId", 1}, {"item", {{"id", 102}, {"modelId", waterShield->id}, {"fakeModelId", 0}, {"used", false}}}},
+            {{"action", "advanceGF"}, {"playerId", 1}}
+        }}
+    };
+    session.receive(decodeGameState(snap1));
+    for (int i = 0; i < 40; ++i) session.update(100.0f);
+    assert(session.hasStarted());
+    assert(!session.isPlaying());
+    assert(session.isOwnTurn());
+    assert(session.command().phase == CommandPhase::Attack);
+    assert(session.hand().size() == 2);
+
+    // Select fire sword and submit
+    assert(session.canChooseHandCard(0) || session.canChooseHandCard(1));
+    int swordIdx = (session.hand()[0].model == fireSword) ? 0 : 1;
+    session.toggleHandCard(swordIdx);
+    session.aimAt(2);
+    std::string alert;
+    auto cmd = session.buildSubmitCommand(alert);
+    assert(cmd.has_value());
+    assert((*cmd)["targetPlayerId"] == 2);
+
+    // Snapshot 2: attack -> hit -> dealDamage -> addCurse -> die -> endGame
+    nlohmann::json snap2 = {
+        {"updateCount", 2},
+        {"gf", 1},
+        {"tiebreakGF", 40},
+        {"attackTurnPlayerId", 1},
+        {"isOver", true},
+        {"players", {
+            {{"id", 1}, {"userId", "u1"}, {"name", "Alice"}, {"team", 0}, {"hp", 40}, {"mp", 10}, {"cp", 20}},
+            {{"id", 2}, {"userId", "u2"}, {"name", "Bob"}, {"team", 0}, {"hp", 0}, {"mp", 10}, {"cp", 20}, {"dead", true}}
+        }},
+        {"events", {
+            {{"action", "useAttackItems"}, {"items", {{{"id", 101}, {"modelId", fireSword->id}, {"fakeModelId", 0}, {"used", false}}}}},
+            {{"action", "setTargetPlayer"}, {"playerId", 2}},
+            {{"action", "hit"}, {"playerId", 2}},
+            {{"action", "dealDamage"}, {"playerId", 2}, {"damage", 40}},
+            {{"action", "addCurse"}, {"curse", "cold"}},
+            {{"action", "die"}, {"playerId", 2}},
+            {{"action", "endGame"}}
+        }}
+    };
+    session.receive(decodeGameState(snap2));
+    for (int i = 0; i < 120; ++i) session.update(100.0f);
+    assert(session.isOver());
+    assert(session.findFighter(2)->dead == true);
+    assert(session.findFighter(2)->stats.hp == 0);
+    assert(session.findFighter(2)->hasCurse("cold"));
+
+    std::cout << "5. Testing AppConfig & AccountStore...\n";
+    AppConfig cfg;
+    cfg.playerName = "Tester";
+    cfg.serverProfile = "dogfield";
+    cfg.dogfieldUrl = "http://127.0.0.1:8787";
+    assert(cfg.save("/tmp/gf_test_cfg.json"));
+    AppConfig cfg2;
+    assert(cfg2.load("/tmp/gf_test_cfg.json"));
+    assert(cfg2.playerName == "Tester");
+    assert(cfg2.dogfieldUrl == "http://127.0.0.1:8787");
+
+    AccountStore accs;
+    accs.set("official", SavedAccount{"uid_off", "", "ref_123"});
+    assert(accs.save("/tmp/gf_test_accs.json"));
+    AccountStore accs2;
+    assert(accs2.load("/tmp/gf_test_accs.json"));
+    assert(accs2.get("official")->refreshToken == "ref_123");
+
+    std::cout << "ALL CORE TESTS PASSED!\n";
+    return 0;
+}

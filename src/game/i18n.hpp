@@ -1,0 +1,48 @@
+#pragma once
+
+#include <string>
+#include <unordered_map>
+#include "json.hpp"
+
+namespace gf {
+
+class I18n {
+public:
+    bool loadFromJson(const nlohmann::json& enJson, const nlohmann::json& activeJson);
+
+    const std::string& languageKey() const { return langKey_; }
+    void setLanguageKey(const std::string& key) { langKey_ = key; }
+
+    std::string text(const std::string& section, const std::string& key) const;
+    std::string app(const std::string& key) const { return text("app", key); }
+    std::string home(const std::string& key) const { return text("home", key); }
+    std::string menu(const std::string& key) const { return text("menu", key); }
+    std::string duel(const std::string& key) const { return text("duel", key); }
+    std::string privateRoom(const std::string& key) const { return text("private", key); }
+    std::string game(const std::string& key) const { return text("game", key); }
+    std::string settings(const std::string& key) const { return text("settings", key); }
+    std::string reference(const std::string& key) const { return text("reference", key); }
+    std::string alert(const std::string& key) const { return text("alerts", key); }
+    std::string effect(const std::string& key) const { return text("effects", key); }
+
+    std::string modeName(const std::string& key) const { return text("modeNames", key); }
+    std::string modeDesc(const std::string& key) const { return text("modeDescriptions", key); }
+    std::string curseName(const std::string& key) const { return text("curseNames", key); }
+    std::string curseDesc(const std::string& key) const { return text("curseDescriptions", key); }
+    std::string elementName(const std::string& key) const { return text("elementNames", key); }
+    std::string elementDesc(const std::string& key) const { return text("elementDescriptions", key); }
+    std::string guardianName(const std::string& key) const { return text("guardianNames", key); }
+    std::string guardianDesc(const std::string& key) const { return text("guardianDescriptions", key); }
+    std::string abilityText(const std::string& key) const { return text("abilities", key); }
+    std::string langName(const std::string& key) const { return text("langNames", key); }
+
+    std::string formatAttackSummary(int atk, int hitRate) const;
+    static std::string replaceFirst(const std::string& src, const std::string& token, const std::string& val);
+
+private:
+    std::string langKey_ = "en";
+    nlohmann::json fallbackTexts_;
+    nlohmann::json activeTexts_;
+};
+
+} // namespace gf

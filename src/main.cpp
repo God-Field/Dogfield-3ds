@@ -1,0 +1,61 @@
+#include <malloc.h>
+#include <3ds.h>
+#include "audio/audio_manager.hpp"
+#include "gfx/assets.hpp"
+#include "gfx/stereo_renderer.hpp"
+#include "net/http_client.hpp"
+#include "ui/app.hpp"
+
+int main(int argc, char* argv[]) {
+    (void)argc;
+    (void)argv;
+
+    romfsInit();
+    cfguInit();
+
+    // 1 MB aligned buffer for soc:U networking
+    u32* socBuffer = static_cast<u32*>(memalign(0x1000, 0x100000));
+    if (socBuffer) {
+        socInit(socBuffer, 0x100000);
+    }
+
+    gf::HttpClient::initGlobal();
+
+    gf::StereoRenderer gfx;
+    gfx.init();
+
+    gf::Assets assets;
+    assets.init();
+
+    gf::AudioManager audio;
+    audio.init();
+
+    {
+        gf::App app(audio, assets, gfx);
+        app.init();
+
+        u64 lastTick = osGetTime();
+        while (aptMainLoop() && !app.shouldQuit()) {
+            u64 now = osGetTime();
+            float dtMs = static_cast<float>(now - lastTick);
+            lastTick = now;
+            if (dtMs > 100.0f) dtMs = 100.0f;
+            if (dtMs < 0.0f) dtMs = 16.667f;
+
+            app.update(dtMs);
+            app.render();
+        }
+    }
+
+    audio.shutdown();
+    assets.shutdown();
+    gfx.shutdown();
+    gf::HttpClient::cleanupGlobal();
+    if (socBuffer) {
+        socExit();
+        free(socBuffer);
+    }
+    cfguExit();
+    romfsExit();
+    return 0;
+}
