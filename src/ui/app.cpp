@@ -199,7 +199,7 @@ void App::handleNetEvent(const NetEvent& ev) {
                 else if (action == "kick-user") {} // is repeated anyway
                 else if (action == "keep-alive") reloadRoom();
                 else {
-                    setStatus("Server error: " + ev.error, 3000.0f);
+                    setStatus("Server error: " + ev.error + " (" + action + ")", 3000.0f);
                     // Whatever went wrong, the server's view of the room is the right one.
                     if (action != "post-message") reloadRoom();
                 }
@@ -311,9 +311,13 @@ void App::leaveRoom() {
 }
 
 void App::sendRoomAction(const std::string& action, const nlohmann::json& extra) {
+    // The buttons are already there while the server lets the player in.
+    if (!roomWasMember_ && action != "join-room" && action != "leave-room") return;
     if (action == "start-game" || action == "reset-game") {
-        if (isStarting_) return;
+        if (isStarting_ && timeSec_ - startedAt_ < 8.0f) return;
         isStarting_ = true;
+        startedAt_ = timeSec_;
+        wasInBattle_ = battle_ != nullptr;
     }
     keepAliveTimerMs_ = 0.0f;
     nlohmann::json payload = extra.is_object() ? extra : nlohmann::json::object();
@@ -388,7 +392,8 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
     roomWasMember_ = true;
     const bool isReloading = needsReload_;
     needsReload_ = false;
-    isStarting_ = false;
+    // Other news of the room can come before the battle does.
+    if (roomState_.game.has_value() != wasInBattle_) isStarting_ = false;
 
     if (roomState_.game.has_value()) {
         const GameState& gs = *roomState_.game;
