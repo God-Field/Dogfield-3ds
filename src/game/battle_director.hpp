@@ -192,6 +192,7 @@ public:
     std::optional<std::string> popSound();
 
 private:
+    void clearOwnPreview(Side side);
     struct Step {
         float waitMs = 0.0f;
         std::function<void()> action;

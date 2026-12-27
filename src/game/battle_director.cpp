@@ -191,6 +191,12 @@ void BattleSession::removeEffect(int key) {
     }), effects_.end());
 }
 
+// Cards the player picked are already on the board; the replay shows them again.
+void BattleSession::clearOwnPreview(Side side) {
+    const auto& badge = board_.badges[(int)side];
+    if (self() && badge && badge->fighterId == self()->id) board_.cards[(int)side].clear();
+}
+
 void BattleSession::receive(const GameState& gs) {
     if (gs.updateCount < updateCount_) return;
     for (const auto& ps : gs.players) {
@@ -493,6 +499,7 @@ void BattleSession::enqueueEvent(const BattleEvent& ev) {
                     pushSound("select-item");
                     const auto* m = catalog_.findById(slot.shownModelId());
                     Side atkSide = board_.attackSide();
+                    if (i == 0) clearOwnPreview(atkSide);
                     BoardCard bc;
                     bc.key = nextKey_++;
                     bc.model = m;
@@ -544,11 +551,12 @@ void BattleSession::enqueueEvent(const BattleEvent& ev) {
                 }
             }});
         } else {
-            for (const auto& slot : ev.items) {
-                steps_.push_back({MS_NORMAL, [this, slot]() {
+            for (size_t i = 0; i < ev.items.size(); ++i) {
+                steps_.push_back({MS_NORMAL, [this, slot = ev.items[i], i]() {
                     pushSound("select-item");
                     const auto* m = catalog_.findById(slot.shownModelId());
                     Side defSide = board_.affectedSide();
+                    if (i == 0) clearOwnPreview(defSide);
                     BoardCard bc;
                     bc.key = nextKey_++;
                     bc.model = m;
