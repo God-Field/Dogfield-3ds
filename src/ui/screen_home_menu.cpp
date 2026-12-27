@@ -223,18 +223,18 @@ void App::updateMenu() {
     }
 }
 
-// The ring has room for eight cards, whatever the number of modes. Each place shows the next mode when it comes to the front.
-static constexpr float RING_CARD_W = 160, RING_CARD_H = 134, RING_RADIUS = 204, RING_ANGLE = 45;
-static constexpr int RING_PLACES = 8, RING_FACES = StereoRenderer::PANELS - 1, RING_BACK = RING_FACES;
+// The ring is so wide that only the mode in front and the ones next to it are to be seen.
+static constexpr float RING_CARD_W = 152, RING_CARD_H = 140, RING_RADIUS = 330, RING_ANGLE = 29;
+static constexpr int RING_FACES = StereoRenderer::PANELS;
 
 static int panelAt(int position) {
     return ((position % RING_FACES) + RING_FACES) % RING_FACES;
 }
 
-/** Draws the cards that are to be seen from the front, and the back that all of them share. */
+/** Draws the cards that are to be seen. */
 void App::prepareMenuRing() {
     const int middle = static_cast<int>(std::lround(menuScroll_));
-    for (int i = middle - 1; i <= middle + 2; ++i) {
+    for (int i = middle - 1; i <= middle + 1; ++i) {
         const int mode = modeAt(i), panel = panelAt(i);
         const std::string strip = userCount(mode), shown = config_.language + "|" + menuModes()[mode].key + "|" + strip;
         if (menuPanels_[panel] == shown) continue;
@@ -244,30 +244,16 @@ void App::prepareMenuRing() {
         gfx_.endPanel();
         menuPanels_[panel] = shown;
     }
-    if (menuPanels_[RING_BACK].empty() && gfx_.beginPanel(RING_BACK, BRAND)) {
-        paint_.plate(2, 2, RING_CARD_W - 4, RING_CARD_H - 4, 16, BRAND, MINT, 6, 1);
-        gfx_.endPanel();
-        menuPanels_[RING_BACK] = "back";
-    }
 }
 
 void App::renderTopMenu() {
     drawBackdrop("menu", false);
-    struct Place {
-        int position;
-        float angle, nearness;
-    };
-    std::vector<Place> places;
     const int middle = static_cast<int>(std::lround(menuScroll_));
-    for (int i = middle - 3; i < middle - 3 + RING_PLACES; ++i) {
-        const float angle = (i - menuScroll_) * RING_ANGLE;
-        places.push_back({i, angle, std::cos(angle * static_cast<float>(M_PI) / 180)});
-    }
-    std::sort(places.begin(), places.end(), [](const Place& a, const Place& b) { return a.nearness < b.nearness; });
-    for (const auto& [position, angle, nearness] : places) {
-        // Seen from the middle of the screen, a card turns its back a little before it stands sideways.
-        const bool isFront = nearness > 0.39f;
-        gfx_.drawOnRing(isFront ? panelAt(position) : RING_BACK, RING_CARD_W, RING_CARD_H, 200, 123, RING_RADIUS, angle, isFront ? 0.55f + nearness * 0.45f : 0.75f + nearness * 0.2f);
+    // The middle one covers the others. Seen from above, the front of the ring is lower than its center.
+    for (int i : {middle - 1, middle + 1, middle}) {
+        const float distance = std::fabs(i - menuScroll_);
+        const float alpha = std::min(1.0f, (1.5f - distance) * 2); // cards come and go at the sides
+        gfx_.drawOnRing(panelAt(i), RING_CARD_W, RING_CARD_H, 200, 102, RING_RADIUS, (i - menuScroll_) * RING_ANGLE, 1.0f - std::min(1.0f, distance) * 0.15f, alpha);
     }
     drawTitleBar(i18n_.app("title"));
 }

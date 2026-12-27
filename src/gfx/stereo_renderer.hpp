@@ -41,7 +41,7 @@ public:
         uint32_t tintABGR = 0xFFFFFFFF);
 
     /** Things to draw 2D pictures on, which then turn in space. Only between beginFrame and the first screen. */
-    static constexpr int PANELS = 5, PANEL_SIZE = 256;
+    static constexpr int PANELS = 4, PANEL_SIZE = 256;
     bool beginPanel(int panel, uint32_t edgeColor);
     void endPanel();
 
@@ -49,7 +49,7 @@ public:
      * Draws a panel of w x h pixels on the outside of an upright ring that is seen from a little above.
      * `angle` is in degrees, and 0 faces the viewer. Draw the far ones first.
      */
-    void drawOnRing(int panel, float w, float h, float centerX, float centerY, float radius, float angle, float light);
+    void drawOnRing(int panel, float w, float h, float centerX, float centerY, float radius, float angle, float light, float alpha);
 
 private:
     void drawQuad(C2D_Image img, C3D_Mtx& mv, float lean, uint32_t tintABGR);

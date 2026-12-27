@@ -148,10 +148,10 @@ void StereoRenderer::endPanel() {
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
 }
 
-void StereoRenderer::drawOnRing(int panel, float w, float h, float centerX, float centerY, float radius, float angle, float light) {
+void StereoRenderer::drawOnRing(int panel, float w, float h, float centerX, float centerY, float radius, float angle, float light, float alpha) {
     if (panel < 0 || panel >= PANELS || !panels_[panel]) return;
     constexpr float PIXEL = HALF_W / 200.0f;
-    constexpr float PITCH = 9.0f;
+    constexpr float PITCH = 5.0f;
     const float r = radius * PIXEL;
 
     C3D_Mtx mv;
@@ -165,8 +165,7 @@ void StereoRenderer::drawOnRing(int panel, float w, float h, float centerX, floa
 
     const Tex3DS_SubTexture part = {static_cast<u16>(w), static_cast<u16>(h), 0.0f, 1.0f, w / PANEL_SIZE, 1.0f - h / PANEL_SIZE};
     const uint32_t shade = static_cast<uint32_t>(255 * (light < 0 ? 0 : light > 1 ? 1 : light));
-    // The ring is deep, so the eyes differ less here. Its far side still stays in front of the scenery.
-    drawQuad({&panelTex_[panel], &part}, mv, parallaxX(1.0f) / 4.5f * 5.5f * PIXEL, 0xFF000000 | shade << 16 | shade << 8 | shade);
+    drawQuad({&panelTex_[panel], &part}, mv, parallaxX(1.0f) / 4.5f * 12.0f * PIXEL, static_cast<uint32_t>(255 * (alpha < 0 ? 0 : alpha > 1 ? 1 : alpha)) << 24 | shade << 16 | shade << 8 | shade);
 }
 
 void StereoRenderer::drawQuad(C2D_Image img, C3D_Mtx& mv, float lean, uint32_t tintABGR) {

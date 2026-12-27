@@ -110,7 +110,7 @@ private:
     float menuHeldX_ = 0.0f;
     float menuHeldScroll_ = 0.0f;
     float menuHeldMs_ = 0.0f;
-    std::string menuPanels_[5]; // what the panels of the ring show
+    std::string menuPanels_[StereoRenderer::PANELS]; // what the panels of the ring show
     bool signedInOnce_ = false;
     bool isBusy_ = false;
     std::unordered_map<std::string, int> userCounts_;
