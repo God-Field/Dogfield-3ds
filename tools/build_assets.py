@@ -40,6 +40,7 @@ FONT_RANGES = [(0x20, 0x7E), (0xA0, 0x17F), (0x18F, 0x18F), (0x1E9E, 0x1E9E), (0
 # Roboto has no Asian letters. These languages get the ones that their texts use, in their own regional shapes.
 ASIAN_FONTS = Path("/usr/share/fonts/opentype/noto")
 ASIAN_LANGUAGES = {"ja": 0, "ko": 1, "zh-hans": 2, "zh-hant": 3}  # with the number of the font in the collection
+OWN_LETTERS = "復帰복귀返回"  # that only this client uses
 KANA_AND_PUNCTUATION = [(0x3000, 0x3015), (0x3041, 0x3096), (0x309B, 0x309E), (0x30A1, 0x30FE), (0xFF01, 0xFF5E)]
 
 
@@ -160,7 +161,7 @@ def build_asian_font(tmp: Path, language: str, weight: str) -> str:
     # The names of all languages are in every font, for the list to choose one from.
     texts = PUBLIC / "i18n"
     letters = set((texts / f"{language}.json").read_text(encoding="utf-8")) | set((texts / "en.json").read_text(encoding="utf-8"))
-    codepoints = {ord(letter) for letter in letters if ord(letter) >= 0x20}
+    codepoints = {ord(letter) for letter in letters | set(OWN_LETTERS) if ord(letter) >= 0x20}
     for first, last in [*FONT_RANGES[:2], *KANA_AND_PUNCTUATION]:
         codepoints.update(range(first, last + 1))
     font = TTFont(ASIAN_FONTS / f"NotoSansCJK-{weight.title()}.ttc", fontNumber=ASIAN_LANGUAGES[language])

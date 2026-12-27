@@ -190,6 +190,14 @@ int main() {
     assert(cfg2.playerName == "Tester");
     assert(cfg2.dogfieldUrl == "http://127.0.0.1:8787");
 
+    assert(!cfg2.canReturn());
+    cfg2.lastMode = "training";
+    cfg2.lastRoomId = "room";
+    cfg2.lastServer = cfg2.activeServerKey();
+    assert(cfg2.canReturn());
+    cfg2.serverProfile = "official"; // where that room does not exist
+    assert(!cfg2.canReturn());
+
     AccountStore accs;
     accs.set("official", SavedAccount{"uid_off", "", "ref_123"});
     assert(accs.save("/tmp/gf_test_accs.json"));

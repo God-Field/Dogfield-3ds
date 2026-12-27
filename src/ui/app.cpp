@@ -309,9 +309,10 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
             battle_->receive(gs);
         }
         if (battle_->self() && !battle_->isOver()) {
-            if (config_.lastMode != roomMode_ || config_.lastRoomId != roomId_) {
+            if (config_.lastRoomId != roomId_ || config_.lastMode != roomMode_ || !config_.canReturn()) {
                 config_.lastMode = roomMode_;
                 config_.lastRoomId = roomId_;
+                config_.lastServer = config_.activeServerKey();
                 config_.save();
             }
         } else if (!config_.lastRoomId.empty()) {

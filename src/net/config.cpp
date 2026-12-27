@@ -38,6 +38,7 @@ bool AppConfig::load(const std::string& path) {
             browserValidationOverride = j["browserValidationOverride"];
         if (j.contains("lastMode") && j["lastMode"].is_string()) lastMode = j["lastMode"];
         if (j.contains("lastRoomId") && j["lastRoomId"].is_string()) lastRoomId = j["lastRoomId"];
+        if (j.contains("lastServer") && j["lastServer"].is_string()) lastServer = j["lastServer"];
         return true;
     } catch (...) {
         return false;
@@ -59,7 +60,8 @@ bool AppConfig::save(const std::string& path) const {
         {"roomPassword", roomPassword},
         {"browserValidationOverride", browserValidationOverride},
         {"lastMode", lastMode},
-        {"lastRoomId", lastRoomId}
+        {"lastRoomId", lastRoomId},
+        {"lastServer", lastServer}
     };
     f << j.dump(2);
     return f.good();

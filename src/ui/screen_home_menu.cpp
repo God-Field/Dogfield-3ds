@@ -1,11 +1,22 @@
 #include "app.hpp"
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include "theme.hpp"
 
 namespace gf {
 
 using namespace theme;
+
+/** The original has no word for this. */
+static std::string returnLabel(const std::string& language) {
+    static const std::map<std::string, std::string> labels = {
+        {"ja", "復帰："}, {"es", "Volver: "}, {"fr", "Reprendre : "}, {"ko", "복귀: "}, {"pt", "Voltar: "},
+        {"ru", "Вернуться: "}, {"tr", "Geri dön: "}, {"zh-hans", "返回："}, {"zh-hant", "返回："},
+    };
+    const auto label = labels.find(language);
+    return label == labels.end() ? "Return: " : label->second;
+}
 
 // Home
 void App::askName(std::function<void()> then) {
@@ -151,7 +162,7 @@ void App::renderBottomMenu() {
     drawBackdrop("menu", true);
     drawNavigation(true);
     drawFooter(true);
-    const bool canReturn = !config_.lastMode.empty() && !config_.lastRoomId.empty();
+    const bool canReturn = config_.canReturn();
     const float top = canReturn ? 40 : 56;
     for (int i = 0; i < 3; ++i) {
         const float x = 8 + i * 103;
@@ -163,7 +174,7 @@ void App::renderBottomMenu() {
             enterMode(i);
         }
     }
-    if (canReturn && drawMainAction(60, 174, 200, 34, "Return: " + i18n_.modeName(config_.lastMode))) {
+    if (canReturn && drawMainAction(60, 174, 200, 34, returnLabel(config_.language) + i18n_.modeName(config_.lastMode))) {
         audio_.play("click");
         openRoom(config_.lastMode, config_.lastRoomId);
     }

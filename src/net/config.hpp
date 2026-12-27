@@ -24,9 +24,14 @@ struct AppConfig {
     std::string browserValidationOverride;
     std::string lastMode;
     std::string lastRoomId;
+    std::string lastServer; // that the room is on
 
     std::string activeServerKey() const {
         return serverProfile == "official" ? "official" : dogfieldUrl;
+    }
+
+    bool canReturn() const {
+        return !lastMode.empty() && !lastRoomId.empty() && lastServer == activeServerKey();
     }
 
     bool load(const std::string& path = "sdmc:/3ds/godfield-3ds/config.json");
