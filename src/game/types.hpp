@@ -43,7 +43,7 @@ struct Rules {
     int counterMultiplier = 2;
     int dyingAttack = 30;
     int dyingHitRate = 75;
-    std::vector<int> tiebreakValues = {20, 40, 60, 80, 100};
+    std::vector<int> tiebreakValues = {1, 50, 75, 100, 150};
     std::vector<Disease> diseases = {
         {"cold", 1}, {"fever", 2}, {"hell", 5}, {"heaven", -5}
     };
