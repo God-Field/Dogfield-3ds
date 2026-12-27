@@ -26,7 +26,7 @@ class Assets {
 public:
     bool init();
     void shutdown();
-    /** Characters that Roboto does not have come from the system font for this language. */
+    /** Text that Roboto cannot show comes from the font for this language, and else from the system font. */
     void setLanguage(const std::string& language);
 
     bool hasSprite(const std::string& key) const;
@@ -41,15 +41,17 @@ private:
     std::unordered_map<std::string, C2D_SpriteSheet> sheets_;
     std::unordered_map<std::string, SpriteEntry> manifest_;
     FontFace roboto_[2][2]; // bold, large
+    FontFace asian_[2][2];
+    std::string asianName_;
     FontFace system_;
-    CFG_Region systemRegion_ = CFG_REGION_USA;
-    CFG_Region ownRegion_ = CFG_REGION_USA;
     C2D_TextBuf textBuf_ = nullptr;
     mutable std::unordered_map<std::string, float> widths_;  // of texts at size 1, by raster
-    mutable std::unordered_map<std::string, bool> covered_;  // whether Roboto has every character
+    mutable std::unordered_map<std::string, bool> covered_;  // whether a font has every character, by font
 
+    void loadFaces(FontFace (&faces)[2][2], const std::string& prefix);
+    void freeFaces(FontFace (&faces)[2][2]);
     const FontFace& faceFor(const std::string& text, float size, bool bold) const;
-    bool isCovered(const std::string& text) const;
+    bool isCovered(const FontFace (&faces)[2][2], const std::string& text) const;
 };
 
 } // namespace gf

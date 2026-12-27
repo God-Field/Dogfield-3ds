@@ -9,6 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-fonttools \
     python3-brotli \
     librsvg2-bin \
+    fonts-noto-cjk \
     ffmpeg \
     ca-certificates \
     g++ \

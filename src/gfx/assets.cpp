@@ -14,21 +14,32 @@ static FontFace makeFace(C2D_Font font, float em) {
     return face;
 }
 
+void Assets::loadFaces(FontFace (&faces)[2][2], const std::string& prefix) {
+    for (int bold = 0; bold < 2; ++bold) {
+        for (int large = 0; large < 2; ++large) {
+            const std::string path = "romfs:/gfx/" + prefix + (bold ? "bold-" : "regular-") + (large ? "24" : "12") + ".bcfnt";
+            if (C2D_Font font = C2D_FontLoad(path.c_str())) faces[bold][large] = makeFace(font, large ? 24.0f : 12.0f);
+        }
+    }
+}
+
+void Assets::freeFaces(FontFace (&faces)[2][2]) {
+    for (auto& weight : faces) {
+        for (auto& face : weight) {
+            if (face.font) C2D_FontFree(face.font);
+            face.font = nullptr;
+        }
+    }
+}
+
 bool Assets::init() {
     textBuf_ = C2D_TextBufNew(4096);
 
     u8 region = CFG_REGION_USA;
     CFGU_SecureInfoGetRegion(&region);
-    ownRegion_ = systemRegion_ = static_cast<CFG_Region>(region);
-    system_ = makeFace(C2D_FontLoadSystem(ownRegion_), 24.0f);
-
-    static const char* fontNames[2][2] = {{"regular-12", "regular-24"}, {"bold-12", "bold-24"}};
-    for (int bold = 0; bold < 2; ++bold) {
-        for (int large = 0; large < 2; ++large) {
-            const std::string path = std::string("romfs:/gfx/") + fontNames[bold][large] + ".bcfnt";
-            if (C2D_Font font = C2D_FontLoad(path.c_str())) roboto_[bold][large] = makeFace(font, large ? 24.0f : 12.0f);
-        }
-    }
+    system_ = makeFace(C2D_FontLoadSystem(static_cast<CFG_Region>(region)), 24.0f);
+    loadFaces(roboto_, "");
+    setLanguage("ja");
 
     static const char* sheetNames[] = {"cards_0", "cards_1", "guardians", "ui", "screens"};
     for (const char* name : sheetNames) {
@@ -63,12 +74,8 @@ void Assets::shutdown() {
     }
     sheets_.clear();
     manifest_.clear();
-    for (auto& weight : roboto_) {
-        for (auto& face : weight) {
-            if (face.font) C2D_FontFree(face.font);
-            face.font = nullptr;
-        }
-    }
+    freeFaces(roboto_);
+    freeFaces(asian_);
     if (system_.font) C2D_FontFree(system_.font);
     system_.font = nullptr;
     if (textBuf_) {
@@ -96,24 +103,21 @@ C2D_Image Assets::getSprite(const std::string& key) const {
 }
 
 void Assets::setLanguage(const std::string& language) {
-    CFG_Region region = language == "ko" ? CFG_REGION_KOR
-        : language == "zh-hans" ? CFG_REGION_CHN
-        : language == "zh-hant" ? CFG_REGION_TWN
-        : language == "ja" ? CFG_REGION_JPN : ownRegion_;
-    if (region == systemRegion_) return;
-    // Not every console has the fonts of the other regions.
-    C2D_Font font = C2D_FontLoadSystem(region);
-    if (!font) return;
-    if (system_.font) C2D_FontFree(system_.font);
-    system_ = makeFace(font, 24.0f);
-    systemRegion_ = region;
+    // The other languages need Asian letters only for the names of languages and players.
+    const std::string name = language == "ko" || language == "zh-hans" || language == "zh-hant" ? language : "ja";
+    if (name == asianName_) return;
+    freeFaces(asian_);
+    loadFaces(asian_, name + "-");
+    asianName_ = name;
     widths_.clear();
+    covered_.clear();
 }
 
-bool Assets::isCovered(const std::string& text) const {
-    const C2D_Font font = roboto_[0][0].font;
+bool Assets::isCovered(const FontFace (&faces)[2][2], const std::string& text) const {
+    const C2D_Font font = faces[0][0].font;
     if (!font) return false;
-    auto known = covered_.find(text);
+    const std::string key = (&faces == &roboto_ ? "r" : "a") + text;
+    auto known = covered_.find(key);
     if (known != covered_.end()) return known->second;
     bool covered = true;
     const int missing = C2D_FontGetInfo(font)->alterCharIndex;
@@ -126,13 +130,14 @@ bool Assets::isCovered(const std::string& text) const {
         covered = code == '\n' || C2D_FontGlyphIndexFromCodePoint(font, code) != missing;
     }
     if (covered_.size() > 1024) covered_.clear();
-    covered_[text] = covered;
+    covered_[key] = covered;
     return covered;
 }
 
 const FontFace& Assets::faceFor(const std::string& text, float size, bool bold) const {
-    if (!isCovered(text)) return system_;
-    return roboto_[bold][size > 15.0f];
+    const auto& faces = isCovered(roboto_, text) ? roboto_ : asian_;
+    const FontFace& face = faces[bold][size > 15.0f];
+    return face.font && (&faces == &roboto_ || isCovered(asian_, text)) ? face : system_;
 }
 
 // citro2d scales every font to lines of 30 pixels.

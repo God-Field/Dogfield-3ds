@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Converts upstream Dogfield public/ assets into 3DS romfs/ and CIA meta/ assets.
-Must be run inside the devkitARM container (needs PIL, fontTools, rsvg-convert, ffmpeg, tex3ds, mkbcfnt).
+Must be run inside the devkitARM container (needs PIL, fontTools, Noto Sans CJK, rsvg-convert, ffmpeg, tex3ds, mkbcfnt).
 """
 
 import json
@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageOps
 
@@ -37,6 +37,10 @@ FONT_WEIGHTS = {"regular": 400, "bold": 700}
 FONT_PIXELS = (12, 24)
 FONT_RANGES = [(0x20, 0x7E), (0xA0, 0x17F), (0x18F, 0x18F), (0x1E9E, 0x1E9E), (0x400, 0x45F), (0x2010, 0x2027),
                (0x2030, 0x203A), (0x20AC, 0x20AC), (0x2122, 0x2122), (0x2212, 0x2212)]
+# Roboto has no Asian letters. These languages get the ones that their texts use, in their own regional shapes.
+ASIAN_FONTS = Path("/usr/share/fonts/opentype/noto")
+ASIAN_LANGUAGES = {"ja": 0, "ko": 1, "zh-hans": 2, "zh-hant": 3}  # with the number of the font in the collection
+KANA_AND_PUNCTUATION = [(0x3000, 0x3015), (0x3041, 0x3096), (0x309B, 0x309E), (0x30A1, 0x30FE), (0xFF01, 0xFF5E)]
 
 
 def run(cmd, cwd=None):
@@ -143,6 +147,34 @@ def whiten(image: Image.Image) -> Image.Image:
     return from_alpha(image.getchannel("A"))
 
 
+def convert_font(ttf: Path, whitelist: Path, name: str):
+    for pixels in FONT_PIXELS:
+        run(["mkbcfnt", "-s", f"{pixels * 72 / 96:g}", "-w", str(whitelist),
+             "-o", str(ROMFS / "gfx" / f"{name}-{pixels}.bcfnt"), str(ttf)])
+
+
+def build_asian_font(tmp: Path, language: str, weight: str) -> str:
+    from fontTools import subset
+    from fontTools.ttLib import TTFont
+
+    # The names of all languages are in every font, for the list to choose one from.
+    texts = PUBLIC / "i18n"
+    letters = set((texts / f"{language}.json").read_text(encoding="utf-8")) | set((texts / "en.json").read_text(encoding="utf-8"))
+    codepoints = {ord(letter) for letter in letters if ord(letter) >= 0x20}
+    for first, last in [*FONT_RANGES[:2], *KANA_AND_PUNCTUATION]:
+        codepoints.update(range(first, last + 1))
+    font = TTFont(ASIAN_FONTS / f"NotoSansCJK-{weight.title()}.ttc", fontNumber=ASIAN_LANGUAGES[language])
+    codepoints &= set(font.getBestCmap())
+    subsetter = subset.Subsetter(subset.Options(layout_features=[], hinting=False, desubroutinize=True))
+    subsetter.populate(unicodes=codepoints)
+    subsetter.subset(font)
+    path, whitelist = tmp / f"{language}-{weight}.otf", tmp / f"{language}-{weight}.txt"
+    font.save(path)
+    whitelist.write_text("\n".join(hex(c) for c in sorted(codepoints)), encoding="utf-8")
+    convert_font(path, whitelist, f"{language}-{weight}")
+    return f"{language} {len(codepoints)}"
+
+
 def build_fonts(tmp: Path):
     from fontTools.ttLib import TTFont
     from fontTools.varLib import instancer
@@ -159,9 +191,10 @@ def build_fonts(tmp: Path):
         ttf = tmp / f"{name}.ttf"
         font.save(ttf)
         metrics[name] = [c for c in codepoints if c in available]
-        for pixels in FONT_PIXELS:
-            run(["mkbcfnt", "-s", f"{pixels * 72 / 96:g}", "-w", str(whitelist),
-                 "-o", str(ROMFS / "gfx" / f"{name}-{pixels}.bcfnt"), str(ttf)])
+        convert_font(ttf, whitelist, name)
+    with ProcessPoolExecutor() as pool:
+        jobs = [pool.submit(build_asian_font, tmp, language, weight) for language in ASIAN_LANGUAGES for weight in FONT_WEIGHTS]
+        print("Converted Asian fonts:", ", ".join(sorted({job.result() for job in jobs})))
     print(f"Converted {len(metrics)} font weights with {len(metrics['regular'])} characters")
 
 
