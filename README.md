@@ -70,6 +70,13 @@ npx tsx tools/record_games.mjs <Dogfield> <output.json> 1-60
 build/test_replay <output.json>
 ```
 
+For longer runs against a checkout of Dogfield whose dependencies are installed:
+
+- `tools/play_games.mjs` lets the client play random commands in every seat against the server's engine, with lost connections and missed updates. Build `tests/test_play.cpp` like the other tests first, then `npx tsx tools/play_games.mjs <Dogfield> 1-100 build/test_play`. Anything the server refuses or shows differently is printed.
+- `make monkey` builds `build/monkey/godfield-3ds.3dsx`, the whole app pressing random buttons by itself, to leave running in an emulator. It keeps to the Dogfield server of its settings and notes its progress in `sdmc:/3ds/godfield-3ds/monkey.log`.
+- `tools/bad_network.mjs` stands between the app and a test server, and refuses, loses and delays requests.
+
+
 ## Notes
 
 - **Audio**: Sound effects use `ndsp` hardware audio. Make sure `dspfirm.cdc` is dumped on your 3DS (e.g., via Rosalina menu -> Miscellaneous -> Dump DSP firmware). If `dspfirm.cdc` is missing, the game still runs silently without crashing.

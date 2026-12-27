@@ -50,7 +50,14 @@ int main() {
         auto complain = [&](size_t seat, const std::string& text) { answer["problems"].push_back("seat " + std::to_string(seat) + ": " + text); };
 
         const bool mustAnswer = input.value("mustAnswer", true);
-        for (size_t i = 0; i < seats.size(); ++i) {
+        // Somebody may miss a state, and get along with the next one. Not whoever has to answer, so those who missed it look again if nobody does.
+        std::vector<size_t> order, missed;
+        for (size_t i = 0; i < seats.size(); ++i) (below(30) == 0 ? missed : order).push_back(i);
+        const size_t seen = order.size();
+        order.insert(order.end(), missed.begin(), missed.end());
+        for (size_t at = 0; at < order.size(); ++at) {
+            const size_t i = order[at];
+            if (at >= seen && answer["by"] != -1) break;
             auto& session = seats[i].session;
             const GameState state = decodeGameState(input["states"][i]);
             // Now and then somebody loses the connection and comes back.
