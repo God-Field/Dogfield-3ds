@@ -108,6 +108,7 @@ private:
     float rosterScroll_ = 0.0f;
     float chatScroll_ = 0.0f;
     int lobbyFocus_ = 0;
+    int trainingPlayers_ = 2;
     int settingsFocus_ = 0;
 
     // Private room chat
@@ -127,6 +128,7 @@ private:
     void enterDuel();
     void openRoom(const std::string& mode, const std::string& roomId);
     void leaveRoom();
+    void startTraining();
     void sendRoomAction(const std::string& action, const nlohmann::json& extra = nlohmann::json::object());
 
     // UI widget helpers

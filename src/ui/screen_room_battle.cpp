@@ -40,6 +40,14 @@ void App::updateRoom(float dtMs) {
         return;
     }
 
+    if (roomMode_ == "training") {
+        const Rules& rules = Rules::defaults();
+        if (input_.pressed(KEY_LEFT)) trainingPlayers_ = std::max(rules.minPlayers, trainingPlayers_ - 1);
+        if (input_.pressed(KEY_RIGHT)) trainingPlayers_ = std::min(rules.maxPlayers, trainingPlayers_ + 1);
+        if (input_.pressed(KEY_A) || input_.pressed(KEY_X)) startTraining();
+        return;
+    }
+
     if (roomIsPrivate_) {
         bool isOwner = !roomState_.users.empty() && roomState_.users[0].userId == net_.userId();
         if (input_.pressed(KEY_A)) {
@@ -53,6 +61,12 @@ void App::updateRoom(float dtMs) {
     }
 }
 
+void App::startTraining() {
+    if (!roomWasMember_) return;
+    audio_.play("click");
+    sendRoomAction("start-game", {{"lang", config_.language}, {"playerCount", trainingPlayers_}, {"gf", nullptr}});
+}
+
 void App::renderTopRoomLobby(int) {
     if (assets_.hasSprite("screens/room")) {
         gfx_.drawSprite(assets_.getSprite("screens/room"), 0, 0, 400, 240, -1.5f);
@@ -63,6 +77,11 @@ void App::renderTopRoomLobby(int) {
     std::string title = i18n_.modeName(roomMode_) + (roomIsPrivate_ && !config_.roomPassword.empty() ? ("  [" + config_.roomPassword + "]") : "");
     assets_.drawTextShadow(title, 16.0f + px, 10.0f, 0.7f, 0.54f, C2D_Color32(255, 225, 130, 255));
 
+    if (roomMode_ == "training") {
+        std::string count = I18n::replaceFirst(i18n_.text("training", "playerCount"), "{{count}}", std::to_string(trainingPlayers_));
+        assets_.drawTextFitted(count, 200.0f + px, 110.0f, 0.7f, 340.0f, 0.56f, C2D_Color32(220, 235, 255, 255), true);
+        return;
+    }
     if (!roomIsPrivate_) {
         assets_.drawTextFitted(i18n_.duel("matching") + "...", 200.0f + px, 110.0f, 0.7f, 340.0f, 0.56f, C2D_Color32(220, 235, 255, 255), true);
         return;
@@ -91,6 +110,26 @@ void App::renderTopRoomLobby(int) {
 }
 
 void App::renderBottomRoomLobby() {
+    if (roomMode_ == "training") {
+        const Rules& rules = Rules::defaults();
+        const uint32_t white = C2D_Color32(255, 255, 255, 255);
+        std::string count = I18n::replaceFirst(i18n_.text("training", "playerCount"), "{{count}}", std::to_string(trainingPlayers_));
+        if (drawButton(20, 30, 50, 40, "-", C2D_Color32(55, 60, 75, 255), white)) {
+            audio_.play("click");
+            trainingPlayers_ = std::max(rules.minPlayers, trainingPlayers_ - 1);
+        }
+        assets_.drawTextFitted(count, 160.0f, 42.0f, 0.7f, 160.0f, 0.50f, white, true);
+        if (drawButton(250, 30, 50, 40, "+", C2D_Color32(55, 60, 75, 255), white)) {
+            audio_.play("click");
+            trainingPlayers_ = std::min(rules.maxPlayers, trainingPlayers_ + 1);
+        }
+        if (drawButton(20, 90, 280, 52, i18n_.privateRoom("startGame"), C2D_Color32(45, 120, 75, 255), white, true, 0.58f)) startTraining();
+        if (drawButton(20, 190, 120, 32, "Leave (B)", C2D_Color32(130, 50, 50, 255), white)) {
+            audio_.play("click");
+            leaveRoom();
+        }
+        return;
+    }
     if (!roomIsPrivate_) {
         assets_.drawTextShadow("Waiting for match...", 20.0f, 40.0f, 0.7f, 0.54f, C2D_Color32(255, 255, 255, 255));
         if (drawButton(20, 190, 120, 32, "Leave (B)", C2D_Color32(130, 50, 50, 255), C2D_Color32(255, 255, 255, 255))) {
