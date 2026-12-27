@@ -1,18 +1,19 @@
 # God Field 3DS
 
-A native C++17 Nintendo (New) 3DS client port of [God-Field/Dogfield](https://github.com/God-Field/Dogfield), using the original Dogfield assets, dual-screen layout, 2.5D stereoscopic 3D cards & battle effects, and supporting both **official `godfield.net`** and **custom/local Dogfield servers**.
+A native C++20 Nintendo (New) 3DS client for [God-Field/Dogfield](https://github.com/God-Field/Dogfield). It looks and plays like the original client (`modern/` in that repository), laid out for two screens, and supports both **official `godfield.net`** and **custom/local Dogfield servers**.
 
 ## Features
 
 - **Dual Server Support**:
   - **Official `godfield.net`**: Anonymous Firebase Auth + Cloud Functions + Firestore REST polling.
   - **Custom / Local Dogfield Server**: HTTP/JSON + real-time Server-Sent Events (`/api/watch` with automatic `reopen` presence handling).
-- **2.5D Stereoscopic 3D Top Screen**:
-  - Layered stereo parallax (`z`-depth separation controlled by the 3D slider) plus real perspective-tilted 3D card and guardian rendering via `citro3d` + a custom PICA200 vertex shader (`shaders/card3d.v.pica`).
-- **Dual-Screen Controls**:
-  - Full touchscreen + physical button support (D-Pad, `A`/`B`/`X`/`Y`, `L`/`R` target cycling, `ZL`/`ZR` tab switching, `SELECT` 3D depth toggle, native 3DS software keyboard for names, passwords, URLs, and chat).
+- **The original look on two screens**:
+  - The top screen is the battle board: cards, attack and defense panels, fighters, floating effects, scenery that follows fog and guardians, and guardian summonings. The bottom screen holds your hand, the commands, the roster and the chat.
+  - Battle events follow the original's timing and order. Recorded battles check them against the server's own state.
+- **Stereoscopic 3D**: layers at different depths, controlled by the 3D slider, plus guardians and the logo turning in real perspective (`shaders/card3d.v.pica`).
+- **Dual-Screen Controls**: everything works by touch, and by buttons where the table below lists them. Names, passwords, addresses and chat use the system keyboard.
 - **All Vanilla Modes & Reference**:
-  - Training, Royal Duel (with rating & top rankings), Private Rooms (teams, lock, tiebreak GF, shuffle, chat), Bible card/curse/element/guardian reference, Settings, and all 10 upstream languages.
+  - Training, Royal Duel (with rating & top rankings), Private Rooms (teams, lock, tiebreak GF, shuffle, chat), Bible card/curse/element/guardian reference, Settings, and all 10 upstream languages, with bundled fonts for Japanese, Korean and Chinese.
 - **Mod-Ready Data Architecture**:
   - Item catalog, rules, translations, and sprite manifest (`romfs/gfx/manifest.json`) are data-driven to support future mod content.
 
@@ -20,16 +21,16 @@ A native C++17 Nintendo (New) 3DS client port of [God-Field/Dogfield](https://gi
 
 | Input | Action |
 | --- | --- |
-| **Touchscreen** | Tap buttons, cards, roster targets; drag to scroll |
-| **D-Pad** | Navigate menus / move card cursor in hand |
-| **A** | Confirm / Select or toggle card |
-| **B** | Back / Close modal / Leave lobby |
-| **X** | Submit command / Start game (room owner) |
-| **Y** | Open / Close Bible reference |
-| **L / R** | Cycle enemy target (in battle) or Bible category |
-| **ZL / ZR** | Switch bottom battle tabs (`Hand` / `Roster` / `Chat`) |
-| **SELECT** | Quick-toggle 3D depth |
-| **START** | Exit app (Home) / Leave battle |
+| **Touchscreen** | Tap buttons, cards and fighters; drag to scroll |
+| **D-Pad** | Move the focus in menus, or the cursor in the hand and the Bible |
+| **A** | Confirm / choose or put back a card |
+| **B** | Back / close a sheet |
+| **X** | Submit the command / start the game (room owner) |
+| **Y** | Open or close the Bible |
+| **L / R** | Aim at the previous or next enemy / change the Bible page |
+| **ZL / ZR** | Show the hand / the roster and the chat |
+| **SELECT** | Turn 3D depth on or off (outside of rooms) |
+| **START** | Exit (Home) / leave the battle |
 
 ## Building (Podman + devkitARM)
 
@@ -37,11 +38,11 @@ A native C++17 Nintendo (New) 3DS client port of [God-Field/Dogfield](https://gi
    ```sh
    git clone --depth=1 https://github.com/God-Field/Dogfield.git vendor/Dogfield
    ```
-2. Build the Podman builder image (`devkitARM`, `3ds-curl`, `3ds-mbedtls`, `3ds-zlib`, `makerom`, `bannertool`):
+2. Build the Podman builder image (`devkitARM`, Noto Sans CJK, `3ds-curl`, `3ds-mbedtls`, `3ds-zlib`, `makerom`, `bannertool`):
    ```sh
    ./scripts/build-image.sh
    ```
-3. Convert assets, run native unit tests, and build `.3dsx` + `.cia`:
+3. Convert assets (sprites, sounds, texts and font subsets), run native unit tests, and build `.3dsx` + `.cia`:
    ```sh
    ./scripts/build.sh "python3 tools/build_assets.py && make test && make all"
    ```
@@ -49,6 +50,20 @@ A native C++17 Nintendo (New) 3DS client port of [God-Field/Dogfield](https://gi
 Artifacts are written to:
 - `build/godfield-3ds.3dsx` (copy to `sdmc:/3ds/godfield-3ds/godfield-3ds.3dsx` for Homebrew Launcher)
 - `build/godfield-3ds.cia` (install with FBI)
+
+## Tests
+
+`make test` (inside the builder image) runs two programs on the PC:
+
+- `tests/test_core.cpp`: the catalog, texts, rules and settings.
+- `tests/test_replay.cpp`: replays the battles in `tests/games/games.json` from every seat, pressing the recorded cards, and compares the client with the server after each update.
+
+To record other battles, run this with a Dogfield checkout that has its packages installed:
+
+```sh
+npx tsx tools/record_games.mjs <Dogfield> <output.json> 1-60
+build/test_replay <output.json>
+```
 
 ## Notes
 

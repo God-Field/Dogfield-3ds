@@ -205,7 +205,7 @@ void App::updateDuel() {
 void App::renderTopDuel() {
     drawBackdrop("menu", false);
     paint_.setDepth(0.3f);
-    paint_.rect(50, 20, 300, 220, PINK);
+    if (!duelRankings_.empty()) paint_.rect(50, 20, 300, 220, PINK);
     for (size_t i = 0; i < duelRankings_.size(); ++i) {
         const float y = 24 + i * 20.0f - rankingScroll_;
         if (y < 0 || y > 240) continue;
