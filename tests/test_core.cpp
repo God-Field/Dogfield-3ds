@@ -7,6 +7,7 @@
 #include "game/i18n.hpp"
 #include "game/mods.hpp"
 #include "game/decode.hpp"
+#include "game/recording.hpp"
 #include "game/rules_engine.hpp"
 #include "game/battle_director.hpp"
 #include "gfx/image_decode.hpp"
@@ -401,6 +402,46 @@ int main() {
     AccountStore accs2;
     assert(accs2.load("/tmp/gf_test_accs.json"));
     assert(accs2.get("official")->refreshToken == "ref_123");
+
+    std::cout << "6. Testing tournaments and lists of replays...\n";
+    const auto doc = nlohmann::json::parse(R"({"users":[],"mods":{"replays":{"id":"r1"},"tournament":{
+        "entrants":[{"name":"A","userId":"a"},{"name":"B","userId":"b"},{"name":"Bot"},{"name":"C","userId":"c"}],
+        "rounds":[[{"players":[0,2],"wins":[1,0],"games":1,"startsAt":1798459200123,"ready":[0]},{"players":[1,3],"wins":[0,0],"games":0,"startsAt":1798459200123}],
+                  [{"players":[null,null],"wins":[0,0],"games":0}]]}}})");
+    const RoomState hub = decodeLobbyState(doc);
+    assert(hub.replayId == "r1" && hub.cup && hub.cupHub.empty());
+    Cup cup = *hub.cup;
+    assert(cup.rounds[0][0].startsAt == 1798459200123LL);
+    assert(cup.currentRound() == 0 && !cup.champion());
+    assert(cup.waiting().size() == 1); // the other semi-final comes later
+    assert(cup.waitingOf("a") && !cup.waitingOf("b") && !cup.playingOf("a"));
+    assert(cup.isReady(cup.rounds[0][0], 0) && cup.isReady(cup.rounds[0][0], 2) && !cup.isReady(cup.rounds[0][1], 1));
+    assert(cup.isContestant("a") && cup.isContestant("c") && !cup.isContestant("nobody") && !cup.isContestant(""));
+    cup.rounds[0][0].isPlaying = true;
+    assert(cup.playingOf("a") && !cup.waitingOf("a"));
+    cup.rounds[0][0].isPlaying = false;
+    cup.rounds[0][0].winner = 1;
+    assert(!cup.isContestant("a") && cup.waitingOf("b"));
+    cup.rounds[0][1].winner = 0;
+    cup.rounds[1][0].players[0] = 2;
+    cup.rounds[1][0].players[1] = 1;
+    assert(cup.currentRound() == 1 && cup.waitingOf("b") && cup.isContestant("b") && !cup.isContestant("c"));
+    cup.rounds[1][0].winner = 1;
+    assert(cup.currentRound() == -1 && cup.champion()->name == "B" && !cup.isContestant("b"));
+    const auto gameRoom = decodeLobbyState(nlohmann::json::parse(R"({"mods":{"tournament":{"hub":"h","round":0,"match":1}}})"));
+    assert(gameRoom.cupHub == "h" && !gameRoom.cup);
+    for (const char* broken : {"{}", "[]", "null", R"({"entrants":[],"rounds":[]})", R"({"entrants":[],"rounds":[[]]})", R"({"entrants":[{}],"rounds":[[{"players":[7,-3],"wins":["x"],"winner":9}]]})"}) {
+        const auto read = Cup::read(nlohmann::json::parse(broken));
+        assert(!read || (read->rounds[0][0].players[0] == -1 && read->rounds[0][0].winner == -1));
+    }
+
+    const auto rows = ReplaySummary::readAll(nlohmann::json::parse(R"({"replays":[{"id":"x","mode":"duel","endedAt":"2026-12-31T23:30:00.000Z","gf":12,"seat":2,"players":[{"name":"A"},{"name":"B","won":true,"isBot":true,"team":3}]},{"id":""},7],"hasMore":true})"));
+    assert(rows.size() == 1 && rows[0].seat == 2 && rows[0].players[1].hasWon && rows[0].players[1].team == 3);
+    assert(dateText(rows[0].endedAt, 0) == "2026-12-31 23:30");
+    assert(dateText(rows[0].endedAt, 3600) == "2027-01-01 00:30");
+    assert(dateText("2028-03-01T00:10:00Z", -3600) == "2028-02-29 23:10");
+    assert(dateText("2027-01-01T00:10:00Z", -5 * 3600) == "2026-12-31 19:10");
+    assert(dateText("soon", 0) == "soon");
 
     std::cout << "ALL CORE TESTS PASSED!\n";
     return 0;

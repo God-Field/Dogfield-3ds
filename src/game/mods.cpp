@@ -5,7 +5,7 @@
 namespace gf {
 
 // The modes of mods that have a screen here, and the original modes they are like.
-static const std::vector<ModeInfo> KNOWN_MODES = {{"open-melee", "private", false, false, 0}};
+static const std::vector<ModeInfo> KNOWN_MODES = {{"open-melee", "private", false, false, 0}, {"tournament", "private", false, false, 0}};
 
 static const nlohmann::json& at(const nlohmann::json& object, const std::string& key) {
     static const nlohmann::json nothing;

@@ -32,6 +32,9 @@ SRCS := \
 	src/game/i18n.cpp \
 	src/game/content.cpp \
 	src/game/mods.cpp \
+	src/game/cup.cpp \
+	src/game/recording.cpp \
+	src/game/replay.cpp \
 	src/game/card_summary.cpp \
 	src/game/decode.cpp \
 	src/game/rules_engine.cpp \
@@ -83,7 +86,7 @@ log-small:
 log:
 	$(MAKE) BUILD=build/log DEFINES="$(DEFINES) -DGODFIELD_LOG" 3dsx
 
-.PHONY: all 3dsx cia assets test clean monkey monkey-small log log-small
+.PHONY: all 3dsx cia assets test clean monkey monkey-small log log-small run_core run_replay run_recording
 
 all: 3dsx cia
 
@@ -94,7 +97,7 @@ cia: $(BUILD)/$(TARGET).cia
 assets:
 	python3 tools/build_assets.py
 
-TEST_SRCS := src/game/catalog.cpp src/game/i18n.cpp src/game/content.cpp src/game/mods.cpp src/game/card_summary.cpp src/game/decode.cpp src/game/rules_engine.cpp \
+TEST_SRCS := src/game/catalog.cpp src/game/i18n.cpp src/game/content.cpp src/game/mods.cpp src/game/cup.cpp src/game/recording.cpp src/game/replay.cpp src/game/card_summary.cpp src/game/decode.cpp src/game/rules_engine.cpp \
 	src/game/battle_director.cpp src/game/battle_events.cpp src/net/config.cpp src/net/save_file.cpp src/gfx/image_decode.cpp
 TEST_OBJS := $(patsubst src/%.cpp,$(BUILD)/host/%.o,$(TEST_SRCS))
 TEST_FLAGS := -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -MMD -MP -Isrc -Ithird_party
@@ -109,9 +112,10 @@ $(BUILD)/test_%: tests/test_%.cpp $(TEST_OBJS)
 -include $(TEST_OBJS:.o=.d)
 
 # Recorded battles come from tools/record_games.mjs.
-test: $(BUILD)/test_core $(BUILD)/test_replay
-	$(BUILD)/test_core
-	$(BUILD)/test_replay tests/games/games.json
+test: run_core run_replay run_recording
+
+run_core run_replay run_recording: run_%: $(BUILD)/test_%
+	$<
 
 $(BUILD)/card3d.shbin: shaders/card3d.v.pica
 	@mkdir -p $(BUILD)
