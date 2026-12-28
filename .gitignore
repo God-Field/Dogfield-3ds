@@ -3,6 +3,7 @@ vendor/
 romfs/
 meta/icon.png
 meta/banner.cgfx
+meta/logo.lz
 meta/banner.wav
 *.3dsx
 *.cia

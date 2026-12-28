@@ -146,8 +146,8 @@ $(BUILD)/$(TARGET).3dsx: $(BUILD)/$(TARGET).elf $(BUILD)/$(TARGET).smdh $(shell 
 $(BUILD)/banner.bnr: meta/banner.cgfx meta/banner.wav
 	$(BANNERTOOL) makebanner -ci meta/banner.cgfx -a meta/banner.wav -o $@
 
-$(BUILD)/$(TARGET).cia: $(BUILD)/$(TARGET).elf $(BUILD)/$(TARGET).smdh $(BUILD)/banner.bnr meta/app.rsf $(shell find romfs -type f)
-	$(MAKEROM) -f cia -o $@ -elf $(BUILD)/$(TARGET).elf -rsf meta/app.rsf -icon $(BUILD)/$(TARGET).smdh -banner $(BUILD)/banner.bnr
+$(BUILD)/$(TARGET).cia: $(BUILD)/$(TARGET).elf $(BUILD)/$(TARGET).smdh $(BUILD)/banner.bnr meta/logo.lz meta/app.rsf $(shell find romfs -type f)
+	$(MAKEROM) -f cia -o $@ -elf $(BUILD)/$(TARGET).elf -rsf meta/app.rsf -icon $(BUILD)/$(TARGET).smdh -banner $(BUILD)/banner.bnr -logo meta/logo.lz
 
 clean:
 	rm -rf $(BUILD)
