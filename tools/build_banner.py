@@ -67,17 +67,10 @@ def swing(center, amount, times, phase=0.0):
     return [center + amount * math.sin(2 * math.pi * (times * frame / LOOP + phase)) for frame in range(0, LOOP + 1, STEP)]
 
 
-def orbit(steps):
-    """The rotations (first x, then y, then z) of the ring. With the turn of the HOME Menu, the ring leans to the same side all
-    the time, and the cards in front of the logo go from left to right."""
-    c, s = math.cos(RING_TILT), math.sin(RING_TILT)
-    axes = [], [], []
-    for i in range(steps + 1):
-        x, z = math.sin(2 * math.pi * i / steps), math.cos(2 * math.pi * i / steps)
-        angles = math.atan2(s * x, z * z - c * x * x), math.asin((1 + c) * x * z), math.atan2(s * z, c * z * z - x * x)
-        for values, angle in zip(axes, angles): # the short way from the one before
-            values.append(angle + 2 * math.pi * round((values[-1] - angle) / (2 * math.pi)) if values else angle)
-    return dict(zip(("rot_x", "rot_y", "rot_z"), axes))
+def lean(angle):
+    """The rotation (first x, then y, then z) by RING_TILT around a level axis, which points to the viewer at angle 0."""
+    x, z, c, s = math.sin(angle), math.cos(angle), math.cos(RING_TILT), math.sin(RING_TILT)
+    return (math.atan2(x * s, c + z * z * (1 - c)), math.asin(x * z * (1 - c)), math.atan2(z * s, c + x * x * (1 - c)))
 
 
 def face(width, height, uv, is_back=False, radius=0.0, steps=5):
@@ -118,8 +111,9 @@ def make_parts(logo_box):
             cards.append(on_ring(card, 2 * math.pi * i / len(CARDS)))
     left, top, right, bottom = logo_box
     height = LOGO_WIDTH * (bottom - top) / (right - left)
+    leaning = [lean(2 * math.pi * frame / LOOP) for frame in range(0, LOOP + 1, STEP)]
     return [
-        Part("Ring", None, (0, RING_HEIGHT, 0), cards, "Cards", orbit(LOOP // 5)),
+        Part("Ring", None, (0, RING_HEIGHT, 0), cards, "Cards", {f"rot_{axis}": list(values) for axis, values in zip("xyz", zip(*leaning))}),
         Part("Logo", None, (0, LOGO_HEIGHT, 0), [face(LOGO_WIDTH, height, (left / 256, top / 128, right / 256, bottom / 128))], "Logo",
              {"pos_y": swing(LOGO_HEIGHT, 0.35, 2)}, is_facing=True),
     ]
