@@ -29,6 +29,8 @@ public:
         long& outStatus,
         std::string& outError) override;
 
+    bool readMods(nlohmann::json& outContent, long& outStatus, std::string& outError) override;
+
     void watchDoc(
         const std::string& path,
         const std::atomic<bool>* stopFlag,

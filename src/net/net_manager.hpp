@@ -8,6 +8,7 @@
 #include <3ds.h>
 #include "backend.hpp"
 #include "config.hpp"
+#include "game/mods.hpp"
 
 namespace gf {
 
@@ -17,7 +18,8 @@ enum class NetEventType {
     FunctionResult,
     DocResult,
     WatchSnapshot,
-    WatchReconnected
+    WatchReconnected,
+    ModList
 };
 
 struct NetEvent {
@@ -29,6 +31,7 @@ struct NetEvent {
     long status = 0;
     std::string error;
     nlohmann::json data;
+    std::shared_ptr<const ServerMods> mods;
 #ifdef GODFIELD_LOG
     std::string timing;
 #endif
@@ -56,6 +59,8 @@ public:
     void startWatch(int slot, const std::string& path);
     void stopWatch(int slot);
     void stopAllWatches();
+    /** Asks for the mods of the server, beside everything else because the list can be long. It tries until there is an answer. */
+    void loadMods();
     /** Connects again, for example after the console slept: the old connections are dead then. */
     void restartWatches();
 
@@ -92,7 +97,8 @@ private:
     std::deque<ActionTask> taskQueue_;
     std::deque<NetEvent> eventQueue_;
     Thread actionThread_ = nullptr;
-    std::unique_ptr<Watch> watches_[3];
+    static constexpr int WATCHES = 3, MOD_LIST = WATCHES; // the last slot is for the list of mods
+    std::unique_ptr<Watch> watches_[WATCHES + 1];
     std::vector<std::unique_ptr<Watch>> stoppedWatches_; // their threads end by themselves
 
     void pushEvent(NetEvent ev);
@@ -100,6 +106,8 @@ private:
     std::shared_ptr<ServerBackend> currentBackend();
     static void actionThreadEntry(void* arg);
     static void watchThreadEntry(void* arg);
+    static void modsThreadEntry(void* arg);
+    void startThread(int slot, const std::string& path, ThreadFunc entry);
 };
 
 } // namespace gf

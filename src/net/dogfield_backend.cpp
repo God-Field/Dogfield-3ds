@@ -148,6 +148,19 @@ bool DogfieldBackend::readDoc(
     }
 }
 
+bool DogfieldBackend::readMods(nlohmann::json& outContent, long& outStatus, std::string& outError) {
+    const auto resp = HttpClient::request("GET", baseUrl_ + "/mods.json", {});
+    outStatus = resp.statusCode;
+    if (!resp.ok()) {
+        outError = resp.error.empty() ? ("HTTP " + std::to_string(resp.statusCode)) : resp.error;
+        // Older servers do not know the question.
+        return resp.error.empty() && resp.statusCode >= 400 && resp.statusCode < 500;
+    }
+    outContent = nlohmann::json::parse(resp.body, nullptr, false);
+    if (outContent.is_discarded()) outContent = nullptr;
+    return true;
+}
+
 void DogfieldBackend::watchDoc(
     const std::string& path,
     const std::atomic<bool>* stopFlag,

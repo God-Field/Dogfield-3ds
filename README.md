@@ -12,6 +12,7 @@ A native C++20 Nintendo (New) 3DS client for [God-Field/Dogfield](https://github
   - Battle events follow the original's timing and order. Recorded battles check them against the server's own state.
 - **Stereoscopic 3D**: layers at different depths, controlled by the 3D slider, plus guardians, the logo and the game modes turning in real perspective (`shaders/card3d.v.pica`).
 - **Dual-Screen Controls**: everything works by touch, and by buttons where the table below lists them. Names, passwords, addresses and chat use the system keyboard.
+- **Open Melee**: on Dogfield servers with the [mod](https://github.com/God-Field/Dogfield-mods) of that name, the menu has its list of open rooms. The app asks each server for its mods (`/mods.json`) and only shows modes that are there. It only knows the original cards, so it leaves rooms with mods that add others and says why.
 - **All Vanilla Modes & Reference**:
   - Training, Royal Duel (with rating & top rankings), Private Rooms (teams, lock, tiebreak GF, shuffle, chat), Bible card/curse/element/guardian reference, Settings, and all 10 upstream languages, with bundled fonts for Japanese, Korean and Chinese.
   - The card under the cursor is shown large on the top screen. Hands of any size fit (18 cards by default, up to 99 by room rules), and Discard is a button of its own. Gifts drop in, open, and slide to their sorted place. Targets can be tapped under the hand.

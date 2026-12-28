@@ -12,6 +12,7 @@
 #include "game/card_summary.hpp"
 #include "game/catalog.hpp"
 #include "game/i18n.hpp"
+#include "game/mods.hpp"
 #include "game/types.hpp"
 #include "gfx/assets.hpp"
 #include "gfx/painter.hpp"
@@ -28,7 +29,8 @@ enum class Page {
     Menu,
     Duel,
     Room,
-    Settings
+    Settings,
+    Rooms // of a mode where everybody can join
 };
 
 enum class BattleTab {
@@ -109,6 +111,21 @@ private:
     Area focus_;
     bool isFocusOn_ = false, isFocusUsed_ = false, hasFocus_ = false, isKeyPress_ = false, canRepeat_ = false, wereKeysLast_ = true;
     int focusScreen_ = -1;
+
+    // What this server has: the original modes, and those of its mods that this app can show
+    std::shared_ptr<const ServerMods> mods_ = std::make_shared<const ServerMods>();
+    std::vector<ModeInfo> modes_ = originalModes();
+
+    // The list of open rooms
+    std::string listMode_;
+    std::vector<OpenRoom> openRooms_;
+    bool areRoomsKnown_ = false;
+    uint32_t roomListTag_ = 0;
+    float roomListTimerMs_ = 0.0f;
+    std::string chosenRoomId_; // empty for the button above the list
+    float roomScroll_ = 0.0f;
+    bool isRoomListHeld_ = false;
+    float roomListMoved_ = 0.0f;
 
     // Home / Menu / Duel state
     int menuFocus_ = 0;
@@ -203,6 +220,19 @@ private:
 
     void enterMenu();
     void enterDuel();
+    void enterRooms(const std::string& mode);
+    /** To the screen from which the room was opened. */
+    void exitRoom();
+    void setMods(std::shared_ptr<const ServerMods> mods);
+    /** The original mode that a mode works like. */
+    std::string baseOf(const std::string& mode) const;
+    /** The numbers of the room that is open. */
+    Rules roomRules() const;
+    bool canReturn() const;
+    void askRoomName();
+    int chosenRoom() const;
+    void chooseRoom(int index);
+    void enterOpenRoom(int index);
     void openRoom(const std::string& mode, const std::string& roomId);
     void leaveRoom();
     void startTraining();
@@ -283,6 +313,7 @@ private:
     void prepareCard(const ItemDefinition& item, bool isDisguised);
     void drawCardPanel(float x, float y, float scale, float turn, float tilt);
     void updateDuel();
+    void updateRooms();
     void updateRoom(float dtMs);
     void updateBattle(float dtMs);
     void updateBible();
@@ -294,6 +325,8 @@ private:
     void renderBottomMenu();
     void renderTopDuel();
     void renderBottomDuel();
+    void renderTopRooms();
+    void renderBottomRooms();
     void renderTopRoomLobby();
     void renderBottomRoomLobby();
     void renderTopBible();

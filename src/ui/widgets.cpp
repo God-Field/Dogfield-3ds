@@ -126,7 +126,7 @@ void App::drawNavigation(bool hasBack) {
         audio_.play("click");
         if (bibleOpen_) bibleOpen_ = false;
         else if (page_ == Page::Menu) goHome();
-        else if (page_ == Page::Duel) enterMenu();
+        else if (page_ == Page::Duel || page_ == Page::Rooms) enterMenu();
         else if (page_ == Page::Room) leaveRoom();
         else if (page_ == Page::Settings) signedInOnce_ ? enterMenu() : goHome();
     }
@@ -213,16 +213,18 @@ bool App::drawTiebreakButton(float x, float y, std::optional<int> gf, bool isEna
 }
 
 std::string App::userCount(int index) const {
-    auto it = userCounts_.find(menuModes()[index].key);
+    auto it = userCounts_.find(modes_[index].key);
     return fillField(i18n_.menu("userCount"), "count", std::to_string(it == userCounts_.end() ? 0 : it->second));
 }
 
 void App::drawModeCard(float x, float y, float w, float h, int index, const std::string& strip) {
-    const std::string &key = menuModes()[index].key, &base = menuModes()[index].base;
+    const std::string &key = modes_[index].key, &base = modes_[index].base;
     uint32_t ground = LAVENDER, ink = BRAND_BLUE, band = BRAND_BLUE, bandInk = LAVENDER;
     const float radius = std::min(16.0f, h * 0.14f);
     if (base == "private") {
         ground = BRAND, ink = MINT, band = MINT, bandInk = BRAND;
+        // Its colors the other way round, so that they are told apart
+        if (key == "open-melee") ground = MINT, ink = BRAND, band = BRAND, bandInk = MINT;
         paint_.plate(x, y, w, h, radius, ground, ink, 2, 1);
     } else {
         if (base == "duel") ground = ROSE_WHISPER, ink = band = PINK, bandInk = ROSE_WHISPER;
@@ -404,7 +406,7 @@ void App::drawSheet(Sheet sheet) {
             break;
         }
         case Sheet::Tiebreak: {
-            const std::vector<int> values = Rules::defaults().tiebreakValues;
+            const std::vector<int> values = roomRules().tiebreakValues;
             x = 40, y = 34, w = 240, h = 172;
             paint_.framed(x, y, w, h, 12, BRAND, MINT, 2);
             paint_.text(i18n_.privateRoom("tiebreak"), x + 10, y + 7, w - 20, 24, {20, MINT, true, Align::Center});

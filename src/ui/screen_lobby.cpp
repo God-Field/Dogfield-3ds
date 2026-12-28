@@ -19,7 +19,7 @@ void App::updateRoom(float dtMs) {
     if (input_.pressed(KEY_Y)) return openBible();
 
     if (roomMode_ == "training") {
-        const Rules rules = Rules::defaults();
+        const Rules rules = roomRules();
         // Left and right change the number of players, unless the focus is on a bar.
         const bool isInMiddle = !isFocusOn_ || !hasFocus_ || (focus_.y > 22 && focus_.y < 218);
         if (isInMiddle && input_.repeated(KEY_LEFT)) trainingPlayers_ = std::max(rules.minPlayers, trainingPlayers_ - 1);
@@ -56,7 +56,7 @@ void App::selectTiebreak(std::optional<int> gf) {
 
 void App::writeMessage() {
     const bool isForTeam = chatToTeam_ && chatTeamKey_ > 0;
-    askText(i18n_.privateRoom(isForTeam ? "chatToTeam" : "chatToAll"), "", Rules::defaults().maxChatLength, [this, isForTeam](const std::string& text) {
+    askText(i18n_.privateRoom(isForTeam ? "chatToTeam" : "chatToAll"), "", roomRules().maxChatLength, [this, isForTeam](const std::string& text) {
         if (text.empty()) return;
         sendRoomAction("post-message", {{"text", text}, {"team", isForTeam ? nlohmann::json(chatTeamKey_) : nlohmann::json(nullptr)}});
     });
@@ -90,7 +90,7 @@ void App::renderTopRoomLobby() {
         for (const auto& user : roomState_.users) if (user.userId == id) return &user;
         return nullptr;
     };
-    const int places = std::max<int>(Rules::defaults().maxPlayers, roomState_.entries.size());
+    const int places = std::max<int>(roomRules().maxPlayers, roomState_.entries.size());
     const float step = 214.0f / places, h = std::min(20.0f, step - 3);
     for (int i = 0; i < places; ++i) {
         const float x = 16, y = 26 + i * step, w = 200;
@@ -110,9 +110,10 @@ void App::renderTopRoomLobby() {
 
     paint_.setDepth(0.0f);
     float y = 26;
-    paint_.text(i18n_.menu("roomPassword"), 232, y, 152, 14, {11, BRAND, true});
+    const bool isOpen = roomMode_ == "open-melee"; // then the password is the name
+    paint_.text(isOpen ? i18n_.text("mod:open-melee", "roomName") : i18n_.menu("roomPassword"), 232, y, 152, 14, {11, BRAND, true});
     paint_.framed(232, y + 15, 152, 20, 5, INPUT, OLIVE, 1);
-    paint_.text(config_.roomPassword, 238, y + 15, 118, 20, {13, BRAND});
+    paint_.text(isOpen ? roomState_.password : config_.roomPassword, 238, y + 15, 118, 20, {13, BRAND});
     if (roomState_.isLocked) paint_.icon("icons/lock", 364, y + 17, 15, BRAND);
     paint_.text(i18n_.privateRoom("tiebreak"), 232, y + 42, 90, 20, {13, BRAND, true});
     paint_.round(322, y + 42, 62, 20, 10, BRAND);
@@ -153,7 +154,7 @@ void App::renderBottomRoomLobby() {
 
     const std::string uid = net_.userId();
     const bool isOwner = !roomState_.users.empty() && roomState_.users[0].userId == uid;
-    const Rules rules = Rules::defaults();
+    const Rules rules = roomRules();
     const auto& entries = roomState_.entries;
     int own = -1, present = 0;
     std::set<int> presentTeams;

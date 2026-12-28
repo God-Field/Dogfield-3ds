@@ -5,6 +5,7 @@
 #include "game/catalog.hpp"
 #include "game/card_summary.hpp"
 #include "game/i18n.hpp"
+#include "game/mods.hpp"
 #include "game/decode.hpp"
 #include "game/rules_engine.hpp"
 #include "game/battle_director.hpp"
@@ -49,8 +50,55 @@ static void testTurnTimeout() {
     assert(Rules::forMode("duel").with(nullptr).turnSeconds == 15);
 }
 
+/** Modes only show when the server has them, and rooms with unknown cards are recognized. */
+static void testMods() {
+    const auto content = nlohmann::json::parse(R"({
+        "mods": [{"id": "open-melee", "name": "Open Melee"}, {"id": "storm", "name": "Storm"}],
+        "cards": {"storm/bolt": {"mod": "storm"}},
+        "modes": {"open-melee": {"base": "private", "mod": "open-melee"}, "thunderstorm": {"base": "training", "mod": "storm"}},
+        "setups": {"private": {"mods": [], "rules": {}}, "open-melee": {"mods": ["open-melee"], "rules": {"maxPlayers": 12}}, "thunderstorm": {"mods": ["storm"]}},
+        "locales": {"open-melee": {"en": {"modeNames": {"open-melee": "Open Melee", "duel": "Changed"}, "mod:open-melee": {"none": "No rooms yet"}},
+            "ja": {"modeNames": {"open-melee": "公衆乱闘"}}}, "storm": {"en": {"modeNames": {"thunderstorm": "Thunderstorm"}}}}
+    })");
+    const ServerMods mods = ServerMods::read(content);
+    assert(mods.modes.size() == 1 && mods.modes[0].key == "open-melee" && mods.modes[0].base == "private");
+    assert(Rules::forMode("open-melee").with(mods.rules.at("open-melee")).maxPlayers == 12);
+
+    I18n i18n;
+    const auto en = loadJsonFile("romfs/i18n/en.json"), ja = loadJsonFile("romfs/i18n/ja.json");
+    i18n.loadFromJson(en, ja);
+    i18n.setLanguageKey("ja");
+    const std::string duel = i18n.modeName("duel");
+    assert(i18n.modeName("open-melee") == "open-melee");
+    i18n.setModTexts(mods.locales);
+    assert(i18n.modeName("open-melee") == "公衆乱闘");
+    assert(i18n.text("mod:open-melee", "none") == "No rooms yet"); // not translated
+    assert(i18n.modeName("duel") == duel);
+
+    const auto room = [](const char* text) { return decodeLobbyState(nlohmann::json::parse(text)); };
+    assert(mods.unknownMod("open-melee", room("{}")).empty());
+    assert(mods.unknownMod("thunderstorm", room("{}")) == "Storm");
+    assert(mods.unknownMod("private", room(R"({"setup": {"mods": ["storm"]}})")) == "Storm");
+    assert(mods.unknownMod("thunderstorm", room(R"({"setup": {"mods": []}})")).empty());
+
+    // Servers without mods, godfield.net, and answers that are something else
+    for (const char* text : {"null", "[]", "{}", R"({"modes": []})", R"({"modes": {"open-melee": 1}, "setups": [1], "mods": {}, "cards": {"a": 2}})", R"({"modes": {"open-melee": {"base": "duel"}}})"}) {
+        assert(ServerMods::read(nlohmann::json::parse(text)).modes.empty());
+    }
+
+    const auto rooms = OpenRoom::readAll(nlohmann::json::parse(R"({"rooms": [
+        {"id": "a", "name": "Fun", "users": 3, "state": "waiting", "gf": 0, "limit": 100, "players": [{"team": 2, "dead": false}], "places": 9},
+        {"id": "b", "name": "Fun 2", "users": 1, "state": "closed", "gf": 0, "limit": null, "players": [], "places": 9}, {"name": "no id"}, 7]})"));
+    assert(rooms.size() == 2 && rooms[0].tiebreakGF == 100 && rooms[0].players[0].team == 2 && rooms[1].state == OpenRoom::Closed && !rooms[1].tiebreakGF);
+    assert(OpenRoom::readAll(nullptr).empty());
+    assert(OpenRoom::freeName("Fun", rooms, 20) == "Fun 3" && OpenRoom::freeName("New", rooms, 20) == "New");
+    assert(OpenRoom::freeName("Fun with a long name", {OpenRoom{"c", "Fun with a long name"}}, 20) == "Fun with a long na 2");
+    assert(firstLetters("公衆乱闘", 2) == "公衆" && firstLetters("ab", 5) == "ab" && firstLetters("ab", 0).empty());
+}
+
 int main() {
     testTurnTimeout();
+    testMods();
     std::cout << "1. Loading romfs/i18n/en.json & ja.json...\n";
     auto enJson = loadJsonFile("romfs/i18n/en.json");
     auto jaJson = loadJsonFile("romfs/i18n/ja.json");

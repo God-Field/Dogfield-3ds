@@ -10,6 +10,9 @@ class I18n {
 public:
     bool loadFromJson(const nlohmann::json& enJson, const nlohmann::json& activeJson);
 
+    /** Texts that the mods of a server add, by mod and language. The original ones stay as they are. */
+    void setModTexts(nlohmann::json locales) { modTexts_ = std::move(locales); }
+
     const std::string& languageKey() const { return langKey_; }
     void setLanguageKey(const std::string& key) { langKey_ = key; }
 
@@ -45,6 +48,9 @@ private:
     std::string langKey_ = "en";
     nlohmann::json fallbackTexts_;
     nlohmann::json activeTexts_;
+    nlohmann::json modTexts_ = nlohmann::json::object();
+
+    std::string modText(const std::string& language, const std::string& section, const std::string& key) const;
 };
 
 } // namespace gf

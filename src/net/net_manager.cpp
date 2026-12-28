@@ -32,6 +32,7 @@ void NetManager::init() {
 void NetManager::shutdown() {
     if (!running_.load()) return;
     stopAllWatches();
+    stopWatch(MOD_LIST);
     joinStopped(true);
     running_.store(false);
     LightEvent_Signal(&actionEvent_);
@@ -44,6 +45,7 @@ void NetManager::shutdown() {
 
 void NetManager::rebuildBackend() {
     stopAllWatches();
+    stopWatch(MOD_LIST); // of the former server
     LightLock_Lock(&backendLock_);
     if (config_.serverProfile == "official") {
         backend_ = std::make_shared<OfficialBackend>(config_, accounts_);
@@ -123,7 +125,14 @@ uint32_t NetManager::readDocAsync(const std::string& path, uint32_t tag) {
 }
 
 void NetManager::startWatch(int slot, const std::string& path) {
-    if (slot < 0 || slot >= 3) return;
+    if (slot >= 0 && slot < WATCHES) startThread(slot, path, watchThreadEntry);
+}
+
+void NetManager::loadMods() {
+    startThread(MOD_LIST, "mods.json", modsThreadEntry);
+}
+
+void NetManager::startThread(int slot, const std::string& path, ThreadFunc entry) {
     stopWatch(slot);
     if (!backend_) return;
     auto watch = std::make_unique<Watch>();
@@ -131,18 +140,18 @@ void NetManager::startWatch(int slot, const std::string& path) {
     watch->path = path;
     watch->owner = this;
     watch->backend = backend_;
-    watch->thread = threadCreate(watchThreadEntry, watch.get(), NET_THREAD_STACK, NET_THREAD_PRIORITY, -1, false);
+    watch->thread = threadCreate(entry, watch.get(), NET_THREAD_STACK, NET_THREAD_PRIORITY, -1, false);
     if (!watch->thread) {
         // No memory for another stack until the old watches are gone.
         joinStopped(true);
-        watch->thread = threadCreate(watchThreadEntry, watch.get(), NET_THREAD_STACK, NET_THREAD_PRIORITY, -1, false);
+        watch->thread = threadCreate(entry, watch.get(), NET_THREAD_STACK, NET_THREAD_PRIORITY, -1, false);
     }
     watches_[slot] = std::move(watch);
 }
 
 /** Waiting for the thread here would freeze the screens for up to a second. */
 void NetManager::stopWatch(int slot) {
-    if (slot < 0 || slot >= 3) return;
+    if (slot < 0 || slot > MOD_LIST) return;
     joinStopped(false);
     if (!watches_[slot]) return;
     LightLock_Lock(&queueLock_);
@@ -155,12 +164,12 @@ void NetManager::stopWatch(int slot) {
 }
 
 void NetManager::stopAllWatches() {
-    for (int i = 0; i < 3; ++i) stopWatch(i);
+    for (int i = 0; i < WATCHES; ++i) stopWatch(i);
 }
 
 void NetManager::restartWatches() {
     HttpClient::forgetConnections();
-    for (int i = 0; i < 3; ++i) if (watches_[i]) startWatch(i, std::string(watches_[i]->path));
+    for (int i = 0; i < WATCHES; ++i) if (watches_[i]) startWatch(i, std::string(watches_[i]->path));
 }
 
 void NetManager::joinStopped(bool isWaiting) {
@@ -258,6 +267,31 @@ void NetManager::watchThreadEntry(void* arg) {
         &watch->stopFlag,
         [&](const nlohmann::json& doc) { report(NetEventType::WatchSnapshot, doc); },
         [&]() { report(NetEventType::WatchReconnected, nullptr); });
+    watch->isDone.store(true);
+}
+
+void NetManager::modsThreadEntry(void* arg) {
+    auto* watch = static_cast<Watch*>(arg);
+    while (!watch->stopFlag.load()) {
+        NetEvent ev;
+        ev.type = NetEventType::ModList;
+        ev.watchSlot = watch->index;
+        ev.actionOrPath = watch->path;
+        nlohmann::json content;
+        ev.ok = watch->backend->readMods(content, ev.status, ev.error);
+        if (ev.ok) {
+            ev.mods = std::make_shared<const ServerMods>(ServerMods::read(content));
+#ifdef GODFIELD_LOG
+            ev.timing = HttpClient::lastTiming;
+#endif
+            NetManager* mgr = watch->owner;
+            LightLock_Lock(&mgr->queueLock_);
+            if (!watch->stopFlag.load()) mgr->eventQueue_.push_back(std::move(ev));
+            LightLock_Unlock(&mgr->queueLock_);
+            break;
+        }
+        for (int i = 0; i < 50 && !watch->stopFlag.load(); ++i) svcSleepThread(100 * 1000 * 1000LL);
+    }
     watch->isDone.store(true);
 }
 

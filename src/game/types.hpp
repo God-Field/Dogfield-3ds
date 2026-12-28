@@ -192,6 +192,7 @@ struct RoomPlayer {
 };
 
 struct RoomState {
+    std::string password; // or the name of an open room
     nlohmann::json rules; // those of the server, null when it does not tell
     std::vector<RoomUser> users;
     bool isLocked = false;
@@ -200,6 +201,7 @@ struct RoomState {
     std::optional<GameState> game;
     bool teamsShuffled = false;
     std::vector<std::string> droppedUserIds;
+    bool hasSetup = false; // whether the server tells the mods of this room, or else they are those of its mode
     std::vector<std::string> modIds;
 };
 
@@ -274,8 +276,8 @@ struct ModeInfo {
     int waitSeconds = 0;
 };
 
-/** The modes of the menu, which copes with any number of them. */
-inline const std::vector<ModeInfo>& menuModes() {
+/** The modes that every server has. */
+inline const std::vector<ModeInfo>& originalModes() {
     static const std::vector<ModeInfo> modes = {
         {"training", "training", false, false, 0},
         {"private", "private", false, false, 0},

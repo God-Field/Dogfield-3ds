@@ -40,7 +40,8 @@ FONT_RANGES = [(0x20, 0x7E), (0xA0, 0x17F), (0x18F, 0x18F), (0x1E9E, 0x1E9E), (0
 # Roboto has no Asian letters. These languages get the ones that their texts use, in their own regional shapes.
 ASIAN_FONTS = Path("/usr/share/fonts/opentype/noto")
 ASIAN_LANGUAGES = {"ja": 0, "ko": 1, "zh-hans": 2, "zh-hant": 3}  # with the number of the font in the collection
-OWN_LETTERS = "復帰복귀返回"  # that only this client uses
+# Those that only this client and the list of open rooms use
+OWN_LETTERS = "復帰복귀返回" "付加公衆参参加참접称创招众建募入禁眾進稱與立還"
 KANA_AND_PUNCTUATION = [(0x3000, 0x3015), (0x3041, 0x3096), (0x309B, 0x309E), (0x30A1, 0x30FE), (0xFF01, 0xFF5E)]
 
 

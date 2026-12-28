@@ -32,10 +32,20 @@ bool I18n::has(const std::string& section, const std::string& key) const {
 
 std::string I18n::text(const std::string& section, const std::string& key) const {
     std::string res = lookupSectionKey(activeTexts_, section, key);
-    if (!res.empty()) return res;
-    res = lookupSectionKey(fallbackTexts_, section, key);
-    if (!res.empty()) return res;
-    return key;
+    if (res.empty()) res = lookupSectionKey(fallbackTexts_, section, key);
+    if (res.empty()) res = modText(langKey_, section, key);
+    if (res.empty()) res = modText("en", section, key);
+    return res.empty() ? key : res;
+}
+
+std::string I18n::modText(const std::string& language, const std::string& section, const std::string& key) const {
+    for (const auto& languages : modTexts_) {
+        const auto texts = languages.find(language);
+        if (texts == languages.end()) continue;
+        std::string found = lookupSectionKey(*texts, section, key);
+        if (!found.empty()) return found;
+    }
+    return "";
 }
 
 std::string I18n::replaceFirst(const std::string& src, const std::string& token, const std::string& val) {

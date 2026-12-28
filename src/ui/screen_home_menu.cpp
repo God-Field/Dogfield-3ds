@@ -44,6 +44,7 @@ void App::setServer(const std::string& profile) {
     config_.serverProfile = profile;
     config_.save();
     net_.rebuildBackend();
+    setMods(std::make_shared<const ServerMods>()); // those of the former server
     signedInOnce_ = false;
 }
 
@@ -127,8 +128,9 @@ void App::createRoom(const std::string& mode, nlohmann::json extra) {
 
 void App::enterMode(int index) {
     if (isBusy_) return;
-    const auto& mode = menuModes()[index];
+    const ModeInfo mode = modes_[index];
     if (mode.isQueue) return enterDuel();
+    if (mode.key == "open-melee") return enterRooms(mode.key);
     if (mode.base != "private") return createRoom(mode.key);
     askText(i18n_.menu("roomPassword"), config_.roomPassword, 20, [this, key = mode.key](const std::string& password) {
         if (password.empty()) return;
@@ -148,14 +150,14 @@ static MenuLayout menuLayout(bool canReturn) {
     return canReturn ? MenuLayout{34, 112, 156} : MenuLayout{48, 124, 188};
 }
 
-static int modeAt(int position) {
-    const int count = static_cast<int>(menuModes().size());
+static int modeAt(int position, size_t modes) {
+    const int count = static_cast<int>(modes);
     return ((position % count) + count) % count;
 }
 
 /** How near a mode is to the middle: 1 there, and 0 from the next card on. */
-static float closeness(int mode, float scroll) {
-    const float distance = std::fabs(std::remainder(scroll - mode, static_cast<float>(menuModes().size())));
+static float closeness(int mode, float scroll, size_t modes) {
+    const float distance = std::fabs(std::remainder(scroll - mode, static_cast<float>(modes)));
     return std::max(0.0f, 1.0f - distance);
 }
 
@@ -166,7 +168,7 @@ void App::slideMenu(int step) {
 
 /** The cards follow the stylus, and a tap opens the one in the middle. */
 void App::dragMenu() {
-    const auto layout = menuLayout(config_.canReturn());
+    const auto layout = menuLayout(canReturn());
     if (input_.touchDown && input_.touchY >= layout.top && input_.touchY <= layout.top + layout.height) {
         isMenuHeld_ = true;
         isMenuDragged_ = false;
@@ -198,7 +200,7 @@ void App::dragMenu() {
     if (menuHeldX_ < left) return slideMenu(-1);
     if (menuHeldX_ > left + MENU_CARD) return slideMenu(1);
     audio_.play("click");
-    enterMode(modeAt(menuTarget_));
+    enterMode(modeAt(menuTarget_, modes_.size()));
 }
 
 void App::updateMenu() {
@@ -208,7 +210,7 @@ void App::updateMenu() {
     }
     if (input_.pressed(KEY_Y)) return openBible();
     // Left and right turn the ring, unless the focus went to another button.
-    const float cardY = menuLayout(config_.canReturn()).top + 10;
+    const float cardY = menuLayout(canReturn()).top + 10;
     const bool isOnCard = !isFocusOn_ || hasFocusAt(160, cardY);
     if (input_.pressed(KEY_L) || (isOnCard && input_.pressed(KEY_LEFT))) slideMenu(-1);
     if (input_.pressed(KEY_R) || (isOnCard && input_.pressed(KEY_RIGHT))) slideMenu(1);
@@ -217,11 +219,11 @@ void App::updateMenu() {
     if (!(isMenuHeld_ && isMenuDragged_)) {
         menuScroll_ += (menuTarget_ - menuScroll_) * (1.0f - std::exp(-frameMs_ / 80.0f));
         if (std::fabs(menuTarget_ - menuScroll_) < 0.002f && !isMenuHeld_) {
-            menuTarget_ = modeAt(menuTarget_);
+            menuTarget_ = modeAt(menuTarget_, modes_.size());
             menuScroll_ = static_cast<float>(menuTarget_);
         }
     }
-    menuFocus_ = modeAt(menuTarget_);
+    menuFocus_ = modeAt(menuTarget_, modes_.size());
     if (isOnCard && input_.pressed(KEY_A)) {
         isKeyPress_ = false;
         audio_.play("click");
@@ -241,8 +243,8 @@ static int panelAt(int position) {
 void App::prepareMenuRing() {
     const int middle = static_cast<int>(std::lround(menuScroll_));
     for (int i = middle - 1; i <= middle + 1; ++i) {
-        const int mode = modeAt(i), panel = panelAt(i);
-        const std::string strip = userCount(mode), shown = config_.language + "|" + menuModes()[mode].key + "|" + strip;
+        const int mode = modeAt(i, modes_.size()), panel = panelAt(i);
+        const std::string strip = userCount(mode), shown = config_.language + "|" + modes_[mode].key + "|" + strip;
         if (panelShows_[panel] == shown) continue;
         if (!gfx_.beginPanel(panel, BRAND)) return;
         // The empty margin keeps the edges smooth.
@@ -266,13 +268,13 @@ void App::renderTopMenu() {
 
 void App::renderBottomMenu() {
     drawBackdrop("menu", true);
-    const bool canReturn = config_.canReturn();
-    const auto layout = menuLayout(canReturn);
+    const bool isReturnShown = canReturn();
+    const auto layout = menuLayout(isReturnShown);
     const int middle = static_cast<int>(std::lround(menuScroll_));
     for (int i = middle - 1; i <= middle + 1; ++i) {
         const float x = (320 - MENU_CARD) / 2 + (i - menuScroll_) * MENU_STEP;
         if (x >= 320 || x + MENU_CARD <= 0) continue;
-        const int mode = modeAt(i);
+        const int mode = modeAt(i, modes_.size());
         paint_.setAlpha(1.0f - std::min(1.0f, std::fabs(i - menuScroll_)));
         drawFocus(x, layout.top, MENU_CARD, layout.height, 16);
         paint_.setAlpha(1);
@@ -282,17 +284,17 @@ void App::renderBottomMenu() {
     }
     areas_.push_back({(320 - MENU_CARD) / 2, layout.top, MENU_CARD, layout.height});
     // A dot for each mode. Many of them move closer together.
-    const int count = static_cast<int>(menuModes().size());
+    const int count = static_cast<int>(modes_.size());
     const float step = std::min(16.0f, 280.0f / count), size = std::min(8.0f, step * 0.6f);
     float x = 160 - (count * step + 12 - (step - size)) / 2;
     for (int i = 0; i < count; ++i) {
-        const float near = closeness(i, menuScroll_);
+        const float near = closeness(i, menuScroll_, modes_.size());
         paint_.round(x, layout.dots + (8 - size) / 2, size + near * 12, size, size / 2, near > 0.5f ? HOT_PINK : BRAND);
         x += step + near * 12;
     }
     drawNavigation(true);
     drawFooter(true);
-    if (canReturn && drawMainAction(60, 178, 200, 34, returnLabel(config_.language) + i18n_.modeName(config_.lastMode))) {
+    if (isReturnShown && drawMainAction(60, 178, 200, 34, returnLabel(config_.language) + i18n_.modeName(config_.lastMode))) {
         audio_.play("click");
         openRoom(config_.lastMode, config_.lastRoomId);
     }

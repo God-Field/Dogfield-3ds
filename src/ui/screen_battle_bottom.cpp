@@ -109,6 +109,11 @@ void App::updateBattle(float) {
         return;
     }
 
+    if (input_.pressed(KEY_B) && !battle_->self()) {
+        audio_.play("click");
+        return leaveRoom();
+    }
+
     const int count = static_cast<int>(battle_->hand().size()) + (battle_->tradeCard() ? 1 : 0);
     if (count > 0) {
         const int cards = static_cast<int>(battle_->hand().size()), columns = gridFor(cards).columns;
@@ -131,7 +136,10 @@ void App::updateBattle(float) {
 
 void App::renderBottomBattle() {
     drawBackdrop(battle_->fogCover() == CoverState::On ? "fog" : battle_->isDark() ? "tiebreak" : "room", true);
-    if (battleTab_ == BattleTab::Hand) {
+    // Whoever only watches has no hand, and sees how everybody stands instead.
+    if (battleTab_ == BattleTab::Hand && !battle_->self() && !canPlayAgain()) {
+        drawWideRoster();
+    } else if (battleTab_ == BattleTab::Hand) {
         drawHand();
         if (exchangeOpen_ && battle_->command().exchange) drawExchange();
         drawActions();
@@ -486,7 +494,7 @@ void App::drawExchange() {
     }
     static const int amounts[] = {10, 1, -1, -10};
     static const float tops[] = {30, 62, 127, 159};
-    const Rules rules = Rules::forMode(roomMode_).with(roomState_.rules);
+    const Rules rules = roomRules();
     for (int column = 0; column < 2; ++column) {
         const bool isMp = column == 0;
         for (int i = 0; i < 4; ++i) {

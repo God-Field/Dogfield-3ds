@@ -221,6 +221,7 @@ RoomState decodeLobbyState(const nlohmann::json& data) {
             rs.users.push_back(std::move(ru));
         }
     }
+    rs.password = jStr(data, "password");
     rs.isLocked = jBool(data, "isLocked");
     if (data.contains("entries") && data["entries"].is_array()) {
         for (const auto& e : data["entries"]) {
@@ -231,7 +232,14 @@ RoomState decodeLobbyState(const nlohmann::json& data) {
         }
     }
     rs.tiebreakGF = jOptInt(data, "tiebreakGF");
-    if (data.is_object() && data.contains("setup") && data["setup"].is_object() && data["setup"].contains("rules")) rs.rules = data["setup"]["rules"];
+    if (data.contains("setup") && data["setup"].is_object()) {
+        const auto& setup = data["setup"];
+        if (setup.contains("rules")) rs.rules = setup["rules"];
+        if (setup.contains("mods") && setup["mods"].is_array()) {
+            rs.hasSetup = true;
+            for (const auto& mod : setup["mods"]) if (mod.is_string()) rs.modIds.push_back(mod.get<std::string>());
+        }
+    }
     if (data.contains("game") && data["game"].is_object()) {
         rs.game = decodeGameState(data["game"]);
     }

@@ -148,6 +148,7 @@ void App::update(float dtMs) {
         case Page::Home:     updateHome(); break;
         case Page::Menu:     updateMenu(); break;
         case Page::Duel:     updateDuel(); break;
+        case Page::Rooms:    updateRooms(); break;
         case Page::Room:     updateRoom(dtMs); break;
         case Page::Settings: updateSettings(); break;
     }
@@ -174,6 +175,7 @@ void App::handleNetEvent(const NetEvent& ev) {
         if (ev.type == NetEventType::SignInResult) {
             isBusy_ = false;
             if (ev.ok) {
+                net_.loadMods();
                 if (!signedInOnce_) {
                     signedInOnce_ = true;
                     net_.callFunctionAsync("update-account", nlohmann::json::object());
@@ -204,6 +206,19 @@ void App::handleNetEvent(const NetEvent& ev) {
                 } else {
                     setStatus("Create room failed: " + (ev.error.empty() ? std::to_string(ev.status) : ev.error), 3500.0f);
                 }
+            } else if (ev.tag == roomListTag_ && roomListTag_ != 0) {
+                roomListTag_ = 0;
+                roomListTimerMs_ = 0;
+                if (page_ != Page::Rooms) return;
+                if (ev.ok) {
+                    areRoomsKnown_ = true;
+                    openRooms_ = OpenRoom::readAll(ev.data);
+                } else if (ev.status >= 400 && ev.status < 500) {
+                    // The server does not have the mode any more.
+                    setStatus("Server error: " + ev.error, 3500.0f);
+                    net_.loadMods();
+                    enterMenu();
+                } else if (!areRoomsKnown_) setStatus("Server error: " + ev.error, 3000.0f);
             } else if (ev.tag == duelRecordTag_ && duelRecordTag_ != 0) {
                 duelRecordTag_ = 0;
                 if (ev.ok) {
@@ -241,14 +256,13 @@ void App::handleNetEvent(const NetEvent& ev) {
                     }
                 }
             }
+        } else if (ev.type == NetEventType::ModList) {
+            setMods(ev.mods);
         } else if (ev.type == NetEventType::WatchSnapshot) {
             if (ev.watchSlot == 0) {
                 if (page_ == Page::Menu) {
-                    for (const auto& m : menuModes()) {
-                        if (ev.data.contains(m.key) && ev.data[m.key].is_number_integer()) {
-                            userCounts_[m.key] = ev.data[m.key].get<int>();
-                        }
-                    }
+                    // Also of modes that this app does not know yet
+                    if (ev.data.is_object()) for (const auto& [mode, count] : ev.data.items()) if (count.is_number_integer()) userCounts_[mode] = count.get<int>();
                 } else if (page_ == Page::Room) {
                     handleRoomSnapshot(ev.data);
                 }
@@ -264,6 +278,40 @@ void App::enterMenu() {
     page_ = Page::Menu;
     isMenuHeld_ = false;
     net_.startWatch(0, "status/user_count");
+}
+
+void App::exitRoom() {
+    if (roomMode_ == "duel") enterDuel();
+    else if (roomMode_ == "open-melee") enterRooms(roomMode_);
+    else enterMenu();
+}
+
+void App::setMods(std::shared_ptr<const ServerMods> mods) {
+    mods_ = std::move(mods);
+    i18n_.setModTexts(mods_->locales);
+    // The ring is as long as the list. The same mode stays in front.
+    const int count = static_cast<int>(modes_.size()), front = ((menuTarget_ % count) + count) % count;
+    modes_ = originalModes();
+    modes_.insert(modes_.end(), mods_->modes.begin(), mods_->modes.end());
+    menuTarget_ = front < static_cast<int>(modes_.size()) ? front : 0;
+    menuScroll_ = static_cast<float>(menuTarget_);
+    isMenuHeld_ = false;
+    for (auto& shown : panelShows_) shown.clear();
+}
+
+std::string App::baseOf(const std::string& mode) const {
+    for (const auto& known : modes_) if (known.key == mode) return known.base;
+    return mode;
+}
+
+Rules App::roomRules() const {
+    const auto found = mods_->rules.find(roomMode_);
+    return Rules::forMode(roomMode_).with(found == mods_->rules.end() ? nlohmann::json() : found->second).with(roomState_.rules);
+}
+
+/** Not before it is known that the server still has the mode. */
+bool App::canReturn() const {
+    return config_.canReturn() && std::any_of(modes_.begin(), modes_.end(), [this](const ModeInfo& mode) { return mode.key == config_.lastMode; });
 }
 
 void App::enterDuel() {
@@ -282,7 +330,7 @@ void App::openRoom(const std::string& mode, const std::string& roomId) {
     page_ = Page::Room;
     roomMode_ = mode;
     roomId_ = roomId;
-    roomIsPrivate_ = (mode == "private");
+    roomIsPrivate_ = baseOf(mode) == "private";
     roomJoining_ = false;
     roomLeaving_ = false;
     roomWasMember_ = false;
@@ -326,8 +374,7 @@ void App::leaveRoom() {
     battle_.reset();
     sheet_ = Sheet::None;
     net_.stopAllWatches();
-    if (roomMode_ == "duel") enterDuel();
-    else enterMenu();
+    exitRoom();
 }
 
 void App::sendRoomAction(const std::string& action, const nlohmann::json& extra) {
@@ -379,13 +426,16 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
             battle_.reset();
             sheet_ = Sheet::None;
             net_.stopAllWatches();
-            if (roomMode_ == "duel") enterDuel();
-            else enterMenu();
+            exitRoom();
         } else leaveLostRoom("");
         return;
     }
 
     roomState_ = decodeLobbyState(doc);
+    if (const std::string unknown = mods_->unknownMod(roomMode_, roomState_); !unknown.empty() && !roomLeaving_) {
+        setStatus("This room uses the mod " + unknown + ", which the 3DS does not have.", 6000.0f);
+        return leaveRoom();
+    }
     std::string uid = net_.userId();
     bool isMember = false;
     for (const auto& u : roomState_.users) {
@@ -397,8 +447,7 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
         if ((roomWasMember_ && !isDropped) || roomLeaving_) {
             battle_.reset();
             net_.stopAllWatches();
-            if (roomMode_ == "duel") enterDuel();
-            else enterMenu();
+            exitRoom();
             return;
         }
         if (!roomJoining_) {
@@ -423,7 +472,7 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
             exchangeOpen_ = false;
         }
         if (!battle_) {
-            battle_ = std::make_unique<BattleSession>(catalog_, Rules::forMode(roomMode_).with(roomState_.rules), uid, roomMode_ == "duel", roomMode_ != "training");
+            battle_ = std::make_unique<BattleSession>(catalog_, roomRules(), uid, roomMode_ == "duel", roomMode_ != "training");
             lastGameUpdateCount_ = 0;
         }
         if (gs.updateCount != lastGameUpdateCount_) {
@@ -510,6 +559,7 @@ void App::render() {
                 case Page::Home:     renderTopHome(); break;
                 case Page::Menu:     renderTopMenu(); break;
                 case Page::Duel:     renderTopDuel(); break;
+                case Page::Rooms:    renderTopRooms(); break;
                 case Page::Room:     battle_ ? renderTopBattle() : renderTopRoomLobby(); break;
                 case Page::Settings: renderTopSettings(); break;
             }
@@ -531,6 +581,7 @@ void App::render() {
             case Page::Home:     renderBottomHome(); break;
             case Page::Menu:     renderBottomMenu(); break;
             case Page::Duel:     renderBottomDuel(); break;
+            case Page::Rooms:    renderBottomRooms(); break;
             case Page::Room:     battle_ ? renderBottomBattle() : renderBottomRoomLobby(); break;
             case Page::Settings: renderBottomSettings(); break;
         }
