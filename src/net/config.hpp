@@ -4,6 +4,13 @@
 #include <unordered_map>
 #include "json.hpp"
 
+// The app that plays by itself leaves the settings and accounts of the real one alone.
+#ifdef GODFIELD_MONKEY
+#define GODFIELD_DATA "sdmc:/3ds/godfield-3ds/monkey/"
+#else
+#define GODFIELD_DATA "sdmc:/3ds/godfield-3ds/"
+#endif
+
 namespace gf {
 
 struct SavedAccount {
@@ -35,14 +42,14 @@ struct AppConfig {
         return !lastMode.empty() && !lastRoomId.empty() && lastServer == activeServerKey();
     }
 
-    bool load(const std::string& path = "sdmc:/3ds/godfield-3ds/config.json");
-    bool save(const std::string& path = "sdmc:/3ds/godfield-3ds/config.json") const;
+    bool load(const std::string& path = GODFIELD_DATA "config.json");
+    bool save(const std::string& path = GODFIELD_DATA "config.json") const;
 };
 
 class AccountStore {
 public:
-    bool load(const std::string& path = "sdmc:/3ds/godfield-3ds/accounts.json");
-    bool save(const std::string& path = "sdmc:/3ds/godfield-3ds/accounts.json") const;
+    bool load(const std::string& path = GODFIELD_DATA "accounts.json");
+    bool save(const std::string& path = GODFIELD_DATA "accounts.json") const;
 
     const SavedAccount* get(const std::string& serverKey) const;
     void set(const std::string& serverKey, const SavedAccount& acc);

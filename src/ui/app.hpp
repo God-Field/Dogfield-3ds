@@ -65,7 +65,7 @@ public:
     App(AudioManager& audio, Assets& assets, StereoRenderer& gfx);
     ~App();
 
-    bool init();
+    bool init(const char* testServer = nullptr);
     void update(float dtMs);
     void render();
     /** After the console slept or was in the HOME Menu, when the connections are dead. */
@@ -191,8 +191,9 @@ private:
     void setStatus(const std::string& msg, float durationMs = 3000.0f);
     void processNetEvents();
     void handleNetEvent(const NetEvent& ev);
-#ifdef GODFIELD_MONKEY
-    void reportMonkey(float dtMs);
+#ifdef GODFIELD_LOG
+    void log(const std::string& text);
+    void report(float dtMs);
 #endif
     void handleRoomSnapshot(const nlohmann::json& doc);
     void handleChatSnapshot(int slot, const nlohmann::json& doc);

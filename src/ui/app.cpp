@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
-#ifdef GODFIELD_MONKEY
+#ifdef GODFIELD_LOG
 #include <malloc.h>
 #endif
 #include "game/decode.hpp"
@@ -18,9 +18,16 @@ App::~App() {
     net_.shutdown();
 }
 
-bool App::init() {
+bool App::init(const char* testServer) {
     config_.load();
     accounts_.load();
+#ifdef GODFIELD_MONKEY
+    if (testServer) config_.dogfieldUrl = testServer;
+    config_.serverProfile = "dogfield";
+    config_.playerName = "Monkey";
+#else
+    (void)testServer;
+#endif
 
     audio_.setVolume(config_.volume);
     audio_.setMuted(config_.muted);
@@ -56,6 +63,9 @@ void App::loadLanguage(const std::string& langKey) {
 void App::setStatus(const std::string& msg, float durationMs) {
     statusBanner_ = msg;
     statusTimerMs_ = durationMs;
+#ifdef GODFIELD_LOG
+    log("status: " + msg);
+#endif
 }
 
 void App::update(float dtMs) {
@@ -72,8 +82,8 @@ void App::update(float dtMs) {
     }
 
     input_.update();
-#ifdef GODFIELD_MONKEY
-    reportMonkey(dtMs);
+#ifdef GODFIELD_LOG
+    report(dtMs);
 #endif
     isFocusUsed_ = isKeyPress_ = false;
     if (input_.touchDown) wereKeysLast_ = false;
@@ -534,11 +544,19 @@ void App::openBible() {
     bibleOpen_ = true;
 }
 
+#ifdef GODFIELD_LOG
+/** To a connected debugger, and from the app that plays by itself also to the SD card. */
+void App::log(const std::string& text) {
+    svcOutputDebugString(text.c_str(), static_cast<s32>(text.size()));
 #ifdef GODFIELD_MONKEY
-/** Notes on the SD card how the test goes: `make monkey` builds an app that plays by itself with random buttons. */
-void App::reportMonkey(float dtMs) {
-    static float sinceReport = 0, sinceProgress = 0;
-    static int battles = 0, finished = 0, lastCount = 0;
+    std::ofstream(GODFIELD_DATA "monkey.log", std::ios::app) << text << "\n";
+#endif
+}
+
+/** How the app is doing, every 5 seconds and when the page changes. */
+void App::report(float dtMs) {
+    static float sinceReport = 0, sinceProgress = 0, worstMs = 0, cpuMs = 0, gpuMs = 0;
+    static int battles = 0, finished = 0, lastCount = 0, frames = 0, lastPage = -1;
     static bool wasOver = false, hadBattle = false;
     if (battle_ && !hadBattle) ++battles;
     if (battle_ && battle_->isOver() && !wasOver) ++finished;
@@ -547,13 +565,20 @@ void App::reportMonkey(float dtMs) {
     sinceProgress += dtMs;
     if (!battle_ || wasOver || lastGameUpdateCount_ != lastCount) sinceProgress = 0;
     lastCount = lastGameUpdateCount_;
-    if ((sinceReport += dtMs) < 5000) return;
-    sinceReport = 0;
-    char text[256];
-    snprintf(text, sizeof(text), "MONKEY t=%.0f page=%d mode=%s battle=%d finished=%d count=%d gf=%d own=%d phase=%d stuckMs=%.0f heap=%u linear=%u status=%s", timeSec_, (int)page_, roomMode_.c_str(),
+    ++frames;
+    worstMs = std::max(worstMs, dtMs);
+    cpuMs = std::max(cpuMs, C3D_GetProcessingTime());
+    gpuMs = std::max(gpuMs, C3D_GetDrawingTime());
+    sinceReport += dtMs;
+    if (sinceReport < 5000 && lastPage == static_cast<int>(page_)) return;
+    lastPage = static_cast<int>(page_);
+    char text[400];
+    snprintf(text, sizeof(text), "GF t=%.0f page=%d mode=%s battle=%d finished=%d count=%d gf=%d own=%d phase=%d stuckMs=%.0f fps=%.1f worstMs=%.0f cpuMs=%.1f gpuMs=%.1f slider=%.2f heap=%u linear=%u status=%s", timeSec_, (int)page_, roomMode_.c_str(),
         battles, finished, lastGameUpdateCount_, battle_ ? battle_->doomCount() : -1, battle_ ? battle_->isOwnTurn() : -1, battle_ ? (int)battle_->command().phase : -1, sinceProgress,
-        (unsigned)mallinfo().uordblks, (unsigned)linearSpaceFree(), statusBanner_.c_str());
-    std::ofstream("sdmc:/3ds/godfield-3ds/monkey.log", std::ios::app) << text << "\n";
+        frames * 1000.0f / std::max(sinceReport, 1.0f), worstMs, cpuMs, gpuMs, osGet3DSliderState(), (unsigned)mallinfo().uordblks, (unsigned)linearSpaceFree(), statusBanner_.c_str());
+    log(text);
+    sinceReport = worstMs = cpuMs = gpuMs = 0;
+    frames = 0;
 }
 #endif
 

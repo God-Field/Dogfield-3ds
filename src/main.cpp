@@ -12,9 +12,6 @@ static void onApt(APT_HookType hook, void*) {
 }
 
 int main(int argc, char* argv[]) {
-    (void)argc;
-    (void)argv;
-
     romfsInit();
     cfguInit();
 
@@ -37,7 +34,7 @@ int main(int argc, char* argv[]) {
 
     {
         gf::App app(audio, assets, gfx);
-        app.init();
+        app.init(argc > 1 ? argv[1] : nullptr);
 
         aptHookCookie aptCookie;
         aptHook(&aptCookie, onApt, nullptr);

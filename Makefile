@@ -60,9 +60,13 @@ SHBIN_O := $(BUILD)/card3d_shbin.o
 
 # An app that plays by itself with random buttons and taps, to run in an emulator for a long time.
 monkey:
-	$(MAKE) BUILD=build/monkey DEFINES="$(DEFINES) -DGODFIELD_MONKEY" 3dsx
+	$(MAKE) BUILD=build/monkey DEFINES="$(DEFINES) -DGODFIELD_LOG -DGODFIELD_MONKEY" 3dsx
 
-.PHONY: all 3dsx cia assets test clean monkey
+# The normal app, telling a debugger about frame times, memory and errors.
+log:
+	$(MAKE) BUILD=build/log DEFINES="$(DEFINES) -DGODFIELD_LOG" 3dsx
+
+.PHONY: all 3dsx cia assets test clean monkey log
 
 all: 3dsx cia
 
