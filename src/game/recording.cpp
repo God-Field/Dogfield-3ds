@@ -16,6 +16,11 @@ static int numberAt(const nlohmann::json& object, const char* key) {
     return found != object.end() && found->is_number_integer() ? found->get<int>() : 0;
 }
 
+static bool isTrueAt(const nlohmann::json& object, const char* key) {
+    const auto found = object.find(key);
+    return found != object.end() && *found == true;
+}
+
 std::vector<ReplaySummary> ReplaySummary::readAll(const nlohmann::json& answer) {
     std::vector<ReplaySummary> rows;
     if (!answer.is_object() || !answer.contains("replays") || !answer["replays"].is_array()) return rows;
@@ -28,7 +33,7 @@ std::vector<ReplaySummary> ReplaySummary::readAll(const nlohmann::json& answer) 
         row.gf = numberAt(entry, "gf");
         row.seat = numberAt(entry, "seat");
         if (entry.contains("players") && entry["players"].is_array()) for (const auto& player : entry["players"]) {
-            if (player.is_object()) row.players.push_back({textAt(player, "name"), numberAt(player, "team"), player.value("isBot", false), player.value("won", false)});
+            if (player.is_object()) row.players.push_back({textAt(player, "name"), numberAt(player, "team"), isTrueAt(player, "isBot"), isTrueAt(player, "won")});
         }
         rows.push_back(std::move(row));
     }

@@ -436,8 +436,8 @@ int main() {
         assert(!read || (read->rounds[0][0].players[0] == -1 && read->rounds[0][0].winner == -1));
     }
 
-    const auto rows = ReplaySummary::readAll(nlohmann::json::parse(R"({"replays":[{"id":"x","mode":"duel","endedAt":"2026-12-31T23:30:00.000Z","gf":12,"seat":2,"players":[{"name":"A"},{"name":"B","won":true,"isBot":true,"team":3}]},{"id":""},7],"hasMore":true})"));
-    assert(rows.size() == 1 && rows[0].seat == 2 && rows[0].players[1].hasWon && rows[0].players[1].team == 3);
+    const auto rows = ReplaySummary::readAll(nlohmann::json::parse(R"({"replays":[{"id":"x","mode":"duel","endedAt":"2026-12-31T23:30:00.000Z","gf":12,"seat":2,"players":[{"name":"A"},{"name":"B","won":true,"isBot":true,"team":3},{"name":null,"won":"no","isBot":null}]},{"id":""},7],"hasMore":true})"));
+    assert(rows.size() == 1 && rows[0].seat == 2 && rows[0].players[1].hasWon && rows[0].players[1].team == 3 && rows[0].players.size() == 3 && !rows[0].players[2].hasWon);
     assert(dateText(rows[0].endedAt, 0) == "2026-12-31 23:30");
     assert(dateText(rows[0].endedAt, 3600) == "2027-01-01 00:30");
     assert(dateText("2028-03-01T00:10:00Z", -3600) == "2028-02-29 23:10");

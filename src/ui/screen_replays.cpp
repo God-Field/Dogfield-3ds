@@ -54,12 +54,11 @@ void App::loadReplayList(bool isMore) {
 }
 
 void App::readReplayList(const NetEvent& ev) {
-    if (!ev.ok) {
-        replaysStatus_ = ListStatus::Failed;
-        return;
-    }
-    replaysStatus_ = ListStatus::Ready;
+    // Also when the answer cannot be read, which throws
+    replaysStatus_ = ListStatus::Failed;
+    if (!ev.ok) return;
     for (auto& row : ReplaySummary::readAll(ev.data)) replays_.push_back(std::move(row));
+    replaysStatus_ = ListStatus::Ready;
     hasMoreReplays_ = ev.data.is_object() && ev.data.contains("hasMore") && ev.data["hasMore"] == true && !replays_.empty();
 }
 

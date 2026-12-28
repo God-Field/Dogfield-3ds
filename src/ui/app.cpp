@@ -518,7 +518,10 @@ std::string App::whyRefused() const {
 
 void App::leaveLostRoom(const std::string& reason) {
     // The room of a game goes when everybody has left it.
-    if (isCupGame()) return openCupRoom(cup_.hub);
+    if (isCupGame()) {
+        if (!reason.empty()) setProblem(describeFailedAction("join-room"), reason);
+        return openCupRoom(cup_.hub);
+    }
     if (reason.empty()) setStatus("This room is gone");
     else setProblem(describeFailedAction("join-room"), reason);
     roomLeaving_ = true; // there is nothing to leave any more
