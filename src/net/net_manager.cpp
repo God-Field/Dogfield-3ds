@@ -217,8 +217,10 @@ void NetManager::actionThreadEntry(void* arg) {
             ev.ok = b->callFunction(task.actionOrPath, task.payload, ev.data, ev.status, ev.error);
             // Without a connection the cards never left. Better to try again for a while than to let the player choose them again.
             const auto isUnsent = [&ev] { return !ev.ok && HttpClient::wasUnsent; };
+            const auto& action = task.actionOrPath;
+            const bool isWaitingPlayer = action == "submit-command" || action == "join-room" || action == "make-entry" || action == "cancel-entry" || action == "start-game" || action == "reset-game" || action == "create-room";
             const u64 start = osGetTime();
-            while (task.actionOrPath == "submit-command" && isUnsent() && osGetTime() - start < 15000 && self->running_.load() && !self->hasTasks()) {
+            while (isWaitingPlayer && isUnsent() && osGetTime() - start < 15000 && self->running_.load() && !self->hasTasks()) {
                 svcSleepThread(500 * 1000 * 1000LL);
                 ev.error.clear();
                 ++tries;
