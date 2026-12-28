@@ -7,6 +7,8 @@
 namespace gf {
 
 static constexpr size_t NET_THREAD_STACK = 96 * 1024;
+// Below the screens (0x30) and the HOME Menu (0x31). Threads of equal priority do not take turns, so a TLS handshake would freeze the picture.
+static constexpr int NET_THREAD_PRIORITY = 0x38;
 
 NetManager::NetManager(AppConfig& config, AccountStore& accounts)
     : config_(config), accounts_(accounts)
@@ -24,7 +26,7 @@ void NetManager::init() {
     if (running_.load()) return;
     running_.store(true);
     rebuildBackend();
-    actionThread_ = threadCreate(actionThreadEntry, this, NET_THREAD_STACK, 0x30, -1, false);
+    actionThread_ = threadCreate(actionThreadEntry, this, NET_THREAD_STACK, NET_THREAD_PRIORITY, -1, false);
 }
 
 void NetManager::shutdown() {
@@ -122,11 +124,11 @@ void NetManager::startWatch(int slot, const std::string& path) {
     watch->path = path;
     watch->owner = this;
     watch->backend = backend_;
-    watch->thread = threadCreate(watchThreadEntry, watch.get(), NET_THREAD_STACK, 0x30, -1, false);
+    watch->thread = threadCreate(watchThreadEntry, watch.get(), NET_THREAD_STACK, NET_THREAD_PRIORITY, -1, false);
     if (!watch->thread) {
         // No memory for another stack until the old watches are gone.
         joinStopped(true);
-        watch->thread = threadCreate(watchThreadEntry, watch.get(), NET_THREAD_STACK, 0x30, -1, false);
+        watch->thread = threadCreate(watchThreadEntry, watch.get(), NET_THREAD_STACK, NET_THREAD_PRIORITY, -1, false);
     }
     watches_[slot] = std::move(watch);
 }
@@ -150,6 +152,7 @@ void NetManager::stopAllWatches() {
 }
 
 void NetManager::restartWatches() {
+    HttpClient::forgetConnections();
     for (int i = 0; i < 3; ++i) if (watches_[i]) startWatch(i, std::string(watches_[i]->path));
 }
 
@@ -209,6 +212,9 @@ void NetManager::actionThreadEntry(void* arg) {
             ev.ok = b->readDoc(task.actionOrPath, ev.data, ev.status, ev.error);
         }
 
+#ifdef GODFIELD_LOG
+        ev.timing = HttpClient::lastTiming;
+#endif
         self->pushEvent(std::move(ev));
     }
 }

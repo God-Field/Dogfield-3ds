@@ -14,7 +14,27 @@ static constexpr size_t KEPT = 48 * 1024;
 
 static void stopWaiting(int socket) { fcntl(socket, F_SETFL, fcntl(socket, F_GETFL, 0) | O_NONBLOCK); }
 
+LogServer::~LogServer() {
+    isOver_ = true;
+    if (thread_) {
+        threadJoin(thread_, U64_MAX);
+        threadFree(thread_);
+    }
+    if (client_ >= 0) close(client_);
+    if (listener_ >= 0) close(listener_);
+}
+
 void LogServer::add(const std::string& line) {
+    if (!thread_) {
+        thread_ = threadCreate([](void* self) {
+            auto* server = static_cast<LogServer*>(self);
+            while (!server->isOver_) {
+                server->update();
+                svcSleepThread(250 * 1000 * 1000);
+            }
+        }, this, 16 * 1024, 0x39, -1, false);
+    }
+    std::lock_guard<std::mutex> guard(lock_);
     kept_ += std::to_string(++count_) + " " + line + "\n";
     if (kept_.size() <= KEPT) return;
     const size_t cut = kept_.find('\n', kept_.size() - KEPT / 2) + 1;
@@ -42,13 +62,21 @@ void LogServer::update() {
         if (client_ >= 0) close(client_);
         client_ = next;
         stopWaiting(client_);
+        std::lock_guard<std::mutex> guard(lock_);
         sent_ = 0;
     } else if (errno != EAGAIN && errno != EWOULDBLOCK) {
         close(listener_); // opened again next time
         listener_ = -1;
     }
-    if (client_ < 0 || sent_ >= kept_.size()) return;
-    const ssize_t count = send(client_, kept_.data() + sent_, std::min<size_t>(kept_.size() - sent_, 4096), 0);
+    if (client_ < 0) return;
+    std::string part;
+    {
+        std::lock_guard<std::mutex> guard(lock_);
+        part = kept_.substr(sent_, 4096);
+    }
+    if (part.empty()) return;
+    const ssize_t count = send(client_, part.data(), part.size(), 0);
+    std::lock_guard<std::mutex> guard(lock_);
     if (count > 0) sent_ += static_cast<size_t>(count);
     else if (count < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
         close(client_);

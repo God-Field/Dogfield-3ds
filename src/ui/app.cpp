@@ -164,6 +164,9 @@ void App::processNetEvents() {
 }
 
 void App::handleNetEvent(const NetEvent& ev) {
+#ifdef GODFIELD_LOG
+    if (!ev.timing.empty()) log("request " + ev.actionOrPath + " status=" + std::to_string(ev.status) + " " + ev.timing + " " + ev.error);
+#endif
     {
         if (ev.type == NetEventType::SignInResult) {
             isBusy_ = false;
@@ -569,8 +572,6 @@ void App::report(float dtMs) {
     sinceProgress += dtMs;
     if (!battle_ || wasOver || lastGameUpdateCount_ != lastCount) sinceProgress = 0;
     lastCount = lastGameUpdateCount_;
-    static int polls = 0;
-    if (++polls % 15 == 0) logServer_.update();
     ++frames;
     // The time that dtMs leaves out when a frame takes very long
     static u64 lastTime = osGetTime();

@@ -1,14 +1,62 @@
 #include "http_client.hpp"
+#include <atomic>
+#include <mutex>
 #include <sys/select.h>
 #include <curl/curl.h>
 
 namespace gf {
 
+#ifdef GODFIELD_LOG
+thread_local std::string HttpClient::lastTiming;
+#endif
+
 void HttpClient::initGlobal() {
     curl_global_init(CURL_GLOBAL_ALL);
 }
 
+// Handles keep their connections, so that a card does not wait for a new one with its TLS handshake.
+struct IdleHandle {
+    CURL* curl;
+    int generation;
+};
+static std::mutex idleLock;
+static std::vector<IdleHandle> idleHandles;
+static std::atomic<int> generation{0};
+
+static CURL* takeHandle() {
+    IdleHandle handle{nullptr, 0};
+    {
+        std::lock_guard<std::mutex> lock(idleLock);
+        if (!idleHandles.empty()) {
+            handle = idleHandles.back();
+            idleHandles.pop_back();
+        }
+    }
+    if (!handle.curl) return curl_easy_init();
+    curl_easy_reset(handle.curl);
+    if (handle.generation != generation) curl_easy_setopt(handle.curl, CURLOPT_FRESH_CONNECT, 1L);
+    return handle.curl;
+}
+
+/** After an error its connection may be dead. */
+static void giveBack(CURL* curl, int takenAt, bool isGood) {
+    if (isGood) {
+        std::lock_guard<std::mutex> lock(idleLock);
+        if (idleHandles.size() < 4) {
+            idleHandles.push_back({curl, takenAt});
+            return;
+        }
+    }
+    curl_easy_cleanup(curl);
+}
+
+void HttpClient::forgetConnections() {
+    ++generation;
+}
+
 void HttpClient::cleanupGlobal() {
+    for (auto& handle : idleHandles) curl_easy_cleanup(handle.curl);
+    idleHandles.clear();
     curl_global_cleanup();
 }
 
@@ -45,7 +93,8 @@ HttpResponse HttpClient::request(
     long timeoutMs)
 {
     HttpResponse resp;
-    CURL* curl = curl_easy_init();
+    const int takenAt = generation;
+    CURL* curl = takeHandle();
     if (!curl) {
         resp.error = "curl_easy_init failed";
         return resp;
@@ -90,9 +139,22 @@ HttpResponse HttpClient::request(
         resp.error = curl_easy_strerror(res);
     }
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &resp.statusCode);
+#ifdef GODFIELD_LOG
+    double lookup = 0, connect = 0, tls = 0, total = 0;
+    curl_easy_getinfo(curl, CURLINFO_NAMELOOKUP_TIME, &lookup);
+    curl_easy_getinfo(curl, CURLINFO_CONNECT_TIME, &connect);
+    curl_easy_getinfo(curl, CURLINFO_APPCONNECT_TIME, &tls);
+    curl_easy_getinfo(curl, CURLINFO_TOTAL_TIME, &total);
+    char timing[96];
+    snprintf(timing, sizeof(timing), "lookup=%.0f connect=%.0f tls=%.0f total=%.0f", lookup * 1000, connect * 1000, tls * 1000, total * 1000);
+    lastTiming = timing;
+#endif
 
-    if (slist) curl_slist_free_all(slist);
-    curl_easy_cleanup(curl);
+    if (slist) {
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, nullptr);
+        curl_slist_free_all(slist);
+    }
+    giveBack(curl, takenAt, res == CURLE_OK);
     return resp;
 }
 
@@ -153,7 +215,8 @@ bool HttpClient::streamSse(
     const std::function<void(const std::string& eventName, const std::string& data)>& onEvent,
     long* outStatus)
 {
-    CURL* curl = curl_easy_init();
+    const int takenAt = generation;
+    CURL* curl = takeHandle();
     if (!curl) return false;
 
     SseContext ctx;
@@ -187,8 +250,10 @@ bool HttpClient::streamSse(
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
     if (outStatus) *outStatus = status;
 
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, nullptr);
     curl_slist_free_all(slist);
-    curl_easy_cleanup(curl);
+    // Ended by the callbacks: the connection is closed, but the address and the TLS session are still good.
+    giveBack(curl, takenAt, res == CURLE_OK || res == CURLE_ABORTED_BY_CALLBACK || res == CURLE_WRITE_ERROR);
 
     if (stopFlag && stopFlag->load()) return true;
     return (res == CURLE_OK) && (status >= 200 && status < 300);

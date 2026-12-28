@@ -29,6 +29,9 @@ struct NetEvent {
     long status = 0;
     std::string error;
     nlohmann::json data;
+#ifdef GODFIELD_LOG
+    std::string timing;
+#endif
 };
 
 class NetManager {

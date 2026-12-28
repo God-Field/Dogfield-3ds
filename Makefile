@@ -22,7 +22,7 @@ ARCH     := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 INCLUDES := -Isrc -Ithird_party -I$(BUILD) -I$(LIBCTRU)/include -I$(PORTLIBS)/include
 DEFINES  := -D__3DS__ -DCURL_STATICLIB
 CXXFLAGS := -O2 -Wall -Wextra -Wno-missing-field-initializers -Wno-psabi -std=c++20 -ffunction-sections -fdata-sections $(ARCH) $(DEFINES) $(INCLUDES)
-LDFLAGS  := -specs=3dsx.specs $(ARCH) -Wl,-Map,$(BUILD)/$(TARGET).map -Wl,--gc-sections
+LDFLAGS  := -specs=3dsx.specs $(ARCH) -Wl,-Map,$(BUILD)/$(TARGET).map -Wl,--gc-sections -Wl,--wrap=poll
 LIBS     := -L$(PORTLIBS)/lib -L$(LIBCTRU)/lib -lcitro2d -lcitro3d -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lz -lctru -lm
 
 SRCS := \
@@ -36,6 +36,7 @@ SRCS := \
 	src/game/battle_events.cpp \
 	src/net/config.cpp \
 	src/net/http_client.cpp \
+	src/net/soc_poll.cpp \
 	src/net/dogfield_backend.cpp \
 	src/net/official_backend.cpp \
 	src/net/net_manager.cpp \

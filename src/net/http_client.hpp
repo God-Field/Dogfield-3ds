@@ -19,6 +19,11 @@ class HttpClient {
 public:
     static void initGlobal();
     static void cleanupGlobal();
+    /** The next requests connect anew, for example after the console slept. */
+    static void forgetConnections();
+#ifdef GODFIELD_LOG
+    static thread_local std::string lastTiming; // of the last request of this thread
+#endif
 
     static std::string urlEncode(const std::string& value);
 
