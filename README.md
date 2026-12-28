@@ -13,6 +13,8 @@ A native C++20 Nintendo (New) 3DS client for [God-Field/Dogfield](https://github
 - **Stereoscopic 3D**: layers at different depths, controlled by the 3D slider, plus guardians, the logo and the game modes turning in real perspective (`shaders/card3d.v.pica`).
 - **Dual-Screen Controls**: everything works by touch, and by buttons where the table below lists them. Names, passwords, addresses and chat use the system keyboard.
 - **Open Melee**: on Dogfield servers with the [mod](https://github.com/God-Field/Dogfield-mods) of that name, the menu has its list of open rooms. The app asks each server for its mods (`/mods.json`) and only shows modes that are there.
+- **Tournament**: with the mod of that name, up to 16 players (computers fill in) play a knockout. Rooms have the bracket, a Ready button and the countdown to the next battle; your own battle opens by itself, and those of others can be watched. The side chats of contestants and watchers are not there.
+- **Replays**: with the mod of that name, the menu lists the finished battles of the server, and a battle or tournament room has a Replay button at its end. Play, pause, jump to any turn, go up to 4x as fast, and look into the hand of any player. Saving a replay to a file and opening one is not possible here.
 - **All Vanilla Modes & Reference**:
   - Training, Royal Duel (with rating & top rankings), Private Rooms (teams, lock, tiebreak GF, shuffle, chat), Bible card/curse/element/guardian reference, Settings, and all 10 upstream languages, with bundled fonts for Japanese, Korean and Chinese.
   - The card under the cursor is shown large on the top screen. Hands of any size fit (18 cards by default, up to 99 by room rules), and Discard is a button of its own. Gifts drop in, open, and slide to their sorted place. Targets can be tapped under the hand.
@@ -36,6 +38,8 @@ A native C++20 Nintendo (New) 3DS client for [God-Field/Dogfield](https://github
 | **Y** | Open or close the Bible |
 | **L / R** | Slide to the next mode / aim at the previous or next enemy / change the Bible page |
 | **ZL / ZR** | Show the hand / the roster and the chat |
+| **In a replay** | A or X plays and pauses, left and right jump a turn, up and down change the speed, L and R choose whose hand is shown, B goes back |
+| **In a tournament** | X is Ready. In a battle, the bracket is behind its icon in the top bar |
 | **SELECT** | Turn 3D depth on or off (outside of rooms) |
 | **START** | Exit (Home) / leave the battle |
 
@@ -60,10 +64,11 @@ Artifacts are written to:
 
 ## Tests
 
-`make test` (inside the builder image) runs two programs on the PC:
+`make test` (inside the builder image) runs three programs on the PC:
 
 - `tests/test_core.cpp`: the catalog, texts, rules and settings.
 - `tests/test_replay.cpp`: replays the battles in `tests/games/games.json` from every seat, pressing the recorded cards, and compares the client with the server after each update.
+- `tests/test_recording.cpp`: plays the same battles as replays, with jumps to other turns and players.
 
 To record other battles, run this with a Dogfield checkout that has its packages installed:
 
