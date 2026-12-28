@@ -23,6 +23,9 @@ struct InputState {
 
     circlePosition circle{};
 
+#ifdef GODFIELD_MONKEY
+    bool isStopped = false;
+#endif
     void update();
     bool tapped(float x, float y, float w, float h) const;
     bool pressed(uint32_t key) const { return (down & key) != 0; }

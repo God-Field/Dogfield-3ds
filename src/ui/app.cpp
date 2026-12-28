@@ -86,6 +86,9 @@ void App::update(float dtMs) {
     }
 
     input_.update();
+#ifdef GODFIELD_MONKEY
+    if (input_.isStopped) quit_ = true;
+#endif
 #ifdef GODFIELD_LOG
     report(dtMs);
 #endif

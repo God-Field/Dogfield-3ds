@@ -20,6 +20,7 @@ void InputState::update() {
     hidTouchRead(&tp);
 
 #ifdef GODFIELD_MONKEY
+    isStopped = held & KEY_START; // by a real finger
     // Random buttons and taps, mostly those that play cards.
     static int rest = (std::srand(static_cast<unsigned>(osGetTime())), 0);
     static uint32_t key = 0;
