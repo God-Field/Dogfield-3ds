@@ -85,8 +85,14 @@ For longer runs against a checkout of Dogfield whose dependencies are installed:
 - `make log` builds the normal app in `build/log`, and `make log-small` one without pictures and sounds in `build/log-small`. Both tell about frame times, memory and errors on port 17492, for example to `nc <3DS> 17492`.
 - `tools/bad_network.mjs` stands between the app and a test server, and refuses, loses and delays requests.
 
-
 ## Notes
 
 - **Audio**: Sound effects use `ndsp` hardware audio. Make sure `dspfirm.cdc` is dumped on your 3DS (e.g., via Rosalina menu -> Miscellaneous -> Dump DSP firmware). If `dspfirm.cdc` is missing, the game still runs silently without crashing.
-- **Save Data**: Settings and per-server account tokens are stored in `sdmc:/3ds/godfield-3ds/config.json` and `accounts.json`.
+- **Save Data**: Settings and per-server account tokens are stored in `sdmc:/3ds/godfield-3ds/config.json` and `accounts.json`. The second has the keys to your accounts, so do not share it.
+- **Names**: a server lets nobody into a room where somebody has the same name. Use another one on the 3DS than in your browser.
+
+## Credits
+
+This is a fan project without any tie to the makers of God Field. The pictures, sounds and texts of the game are not in this repository: `tools/build_assets.py` takes them from your clone of [Dogfield](https://github.com/God-Field/Dogfield), whose client this one follows.
+
+`third_party/` has [JSON for Modern C++](https://github.com/nlohmann/json) (MIT), [stb_image](https://github.com/nothings/stb) (MIT or public domain) and simplewebp by Miku AuahDark (BSD, with code of Google's libwebp). Their licenses are in the files.

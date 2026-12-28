@@ -31,6 +31,8 @@ DogfieldBackend::DogfieldBackend(std::string baseUrl, AccountStore& accounts)
     }
 }
 
+static const char* const NO_DOGFIELD = "There is no Dogfield server at this address";
+
 bool DogfieldBackend::signIn(std::string& outError) {
     // Validate existing token if present
     if (!uid_.empty() && !token_.empty()) {
@@ -40,7 +42,7 @@ bool DogfieldBackend::signIn(std::string& outError) {
             {{"Authorization", "Bearer " + token_}});
         if (resp.ok()) return true;
         if (resp.statusCode != 403 && resp.statusCode != 401) {
-            outError = resp.error.empty() ? ("HTTP " + std::to_string(resp.statusCode)) : resp.error;
+            outError = resp.problem();
             return false;
         }
         uid_.clear();
@@ -51,7 +53,7 @@ bool DogfieldBackend::signIn(std::string& outError) {
 
     auto resp = HttpClient::request("POST", baseUrl_ + "/api/auth", {});
     if (!resp.ok()) {
-        outError = resp.error.empty() ? ("Auth failed HTTP " + std::to_string(resp.statusCode)) : resp.error;
+        outError = resp.statusCode == 404 || resp.statusCode == 405 ? NO_DOGFIELD : resp.problem();
         return false;
     }
     try {
@@ -59,14 +61,14 @@ bool DogfieldBackend::signIn(std::string& outError) {
         uid_ = j.value("uid", "");
         token_ = j.value("token", "");
         if (uid_.empty() || token_.empty()) {
-            outError = "Invalid auth response";
+            outError = UNEXPECTED_ANSWER;
             return false;
         }
         accounts_.set(baseUrl_, SavedAccount{uid_, token_, ""});
         accounts_.save();
         return true;
     } catch (...) {
-        outError = "Invalid JSON from /api/auth";
+        outError = NO_DOGFIELD;
         return false;
     }
 }
@@ -78,7 +80,7 @@ bool DogfieldBackend::deleteAccount(std::string& outError) {
             baseUrl_ + "/api/auth",
             {{"Authorization", "Bearer " + token_}});
         if (!resp.ok() && resp.statusCode != 403 && resp.statusCode != 401) {
-            outError = resp.error.empty() ? ("Delete failed HTTP " + std::to_string(resp.statusCode)) : resp.error;
+            outError = resp.problem();
             return false;
         }
     }
@@ -106,7 +108,7 @@ bool DogfieldBackend::callFunction(
         body);
     outStatus = resp.statusCode;
     if (!resp.ok()) {
-        outError = resp.error.empty() ? ("HTTP " + std::to_string(resp.statusCode)) : resp.error;
+        outError = resp.problem();
         return false;
     }
     if (resp.body.empty()) {
@@ -117,7 +119,7 @@ bool DogfieldBackend::callFunction(
         outResult = nlohmann::json::parse(resp.body);
         return true;
     } catch (...) {
-        outError = "Invalid JSON response";
+        outError = UNEXPECTED_ANSWER;
         return false;
     }
 }
@@ -136,14 +138,14 @@ bool DogfieldBackend::readDoc(
         {{"Authorization", "Bearer " + token_}});
     outStatus = resp.statusCode;
     if (!resp.ok()) {
-        outError = resp.error.empty() ? ("HTTP " + std::to_string(resp.statusCode)) : resp.error;
+        outError = resp.problem();
         return false;
     }
     try {
         outDoc = resp.body.empty() ? nlohmann::json::object() : nlohmann::json::parse(resp.body);
         return true;
     } catch (...) {
-        outError = "Invalid JSON doc";
+        outError = UNEXPECTED_ANSWER;
         return false;
     }
 }
@@ -153,7 +155,7 @@ bool DogfieldBackend::readMods(std::string& outText, long& outStatus, std::strin
     auto resp = HttpClient::request("GET", baseUrl_ + "/mods.json", {}, "", 60000);
     outStatus = resp.statusCode;
     if (!resp.ok()) {
-        outError = resp.error.empty() ? ("HTTP " + std::to_string(resp.statusCode)) : resp.error;
+        outError = resp.problem();
         // Older servers do not know the question.
         return resp.error.empty() && resp.statusCode >= 400 && resp.statusCode < 500;
     }
@@ -165,7 +167,7 @@ bool DogfieldBackend::readReplay(const std::string& id, std::string& outText, st
     // Megabytes, which come compressed
     auto resp = HttpClient::request("GET", baseUrl_ + "/api/replays/" + HttpClient::urlEncode(id), {{"Authorization", "Bearer " + token_}}, "", 90000);
     if (!resp.ok()) {
-        outError = resp.error.empty() ? ("HTTP " + std::to_string(resp.statusCode)) : resp.error;
+        outError = resp.problem();
         return false;
     }
     outText = std::move(resp.body);

@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "problems.hpp"
+
 namespace gf {
 
 struct HttpResponse {
@@ -14,6 +16,8 @@ struct HttpResponse {
     std::string body;
     std::string error;
     bool ok() const { return error.empty() && statusCode >= 200 && statusCode < 300; }
+    /** Why it is not ok, for the player. */
+    std::string problem() const { return error.empty() ? describeStatus(statusCode) : error; }
 };
 
 class HttpClient {

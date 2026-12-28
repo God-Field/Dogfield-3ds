@@ -220,7 +220,7 @@ void NetManager::actionThreadEntry(void* arg) {
         const auto b = self->currentBackend();
         if (!b) {
             ev.ok = false;
-            ev.error = "No backend";
+            ev.error = "There is no connection to a server";
         } else if (task.kind == ActionTask::SignIn) {
             ev.type = NetEventType::SignInResult;
             ev.ok = b->signIn(ev.error);

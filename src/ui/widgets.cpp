@@ -393,8 +393,16 @@ void App::drawAlert() {
     if (statusBanner_.empty()) return;
     const bool isDark = (page_ == Page::Room || page_ == Page::Replay) && battle_ && battle_->isDark();
     paint_.setDepth(0.9f);
-    paint_.round(20, 100, 360, 30, 8, isDark ? INK : RED);
-    paint_.text(statusBanner_, 30, 100, 340, 30, {18, isDark ? NEUTRAL : ROSE_WHISPER, true, Align::Center});
+    const uint32_t ground = isDark ? INK : RED, ink = isDark ? NEUTRAL : ROSE_WHISPER;
+    const size_t end = statusBanner_.find('\n');
+    if (end == std::string::npos) {
+        paint_.round(20, 100, 360, 30, 8, ground);
+        paint_.text(statusBanner_, 30, 100, 340, 30, {18, ink, true, Align::Center});
+        return;
+    }
+    paint_.round(20, 90, 360, 50, 8, ground);
+    paint_.text(statusBanner_.substr(0, end), 30, 93, 340, 24, {18, ink, true, Align::Center});
+    paint_.text(statusBanner_.substr(end + 1), 30, 115, 340, 20, {14, ink, false, Align::Center});
 }
 
 void App::drawSheet(Sheet sheet) {

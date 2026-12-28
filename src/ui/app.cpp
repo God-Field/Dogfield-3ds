@@ -8,6 +8,7 @@
 #include "game/decode.hpp"
 #include "game/rules_engine.hpp"
 #include "net/dogfield_backend.hpp"
+#include "net/problems.hpp"
 #include "net/read_file.hpp"
 #include "net/save_file.hpp"
 
@@ -76,6 +77,10 @@ void App::setStatus(const std::string& msg, float durationMs) {
 #endif
 }
 
+void App::setProblem(const std::string& what, const std::string& why) {
+    setStatus(why.empty() ? what : what + "\n" + why, 5000.0f);
+}
+
 void App::update(float dtMs) {
     timeSec_ += dtMs * 0.001f;
     frameMs_ = dtMs;
@@ -116,7 +121,8 @@ void App::update(float dtMs) {
             battle_->update(dtMs);
         } catch (const std::exception& error) {
             // The server still knows how the battle stands.
-            setStatus(error.what(), 3000.0f);
+            complain(error);
+            setProblem("Something went wrong in this battle", "It is loaded again");
             battle_.reset();
             reloadRoom();
         }
@@ -164,6 +170,13 @@ void App::update(float dtMs) {
     }
 }
 
+/** Only for the log. Players cannot do anything with it. */
+void App::complain([[maybe_unused]] const std::exception& error) {
+#ifdef GODFIELD_LOG
+    log(std::string("error: ") + error.what());
+#endif
+}
+
 void App::processNetEvents() {
     NetEvent ev;
     while (net_.pollEvent(ev)) {
@@ -172,7 +185,8 @@ void App::processNetEvents() {
         } catch (const std::exception& error) {
             // An answer that is not as expected.
             isBusy_ = false;
-            setStatus(std::string("Server error: ") + error.what(), 3000.0f);
+            complain(error);
+            setStatus(UNEXPECTED_ANSWER);
         }
     }
 }
@@ -192,7 +206,7 @@ void App::handleNetEvent(const NetEvent& ev) {
                 }
                 if (page_ == Page::Home) enterMenu();
             } else {
-                setStatus("Sign-in failed: " + ev.error, 4000.0f);
+                setProblem("Could not sign in", ev.error);
             }
         } else if (ev.type == NetEventType::DeleteAccountResult) {
             isBusy_ = false;
@@ -204,7 +218,7 @@ void App::handleNetEvent(const NetEvent& ev) {
                 setStatus("Account deleted", 2500.0f);
                 page_ = Page::Home;
             } else {
-                setStatus("Delete failed: " + ev.error, 3500.0f);
+                setProblem("Could not delete the account", ev.error);
             }
         } else if (ev.type == NetEventType::FunctionResult) {
             if (ev.tag == createRoomTag_ && createRoomTag_ != 0) {
@@ -214,7 +228,7 @@ void App::handleNetEvent(const NetEvent& ev) {
                 if (ev.ok && ev.data.contains("roomId") && ev.data["roomId"].is_string()) {
                     openRoom(pendingCreateMode_, ev.data["roomId"].get<std::string>());
                 } else {
-                    setStatus("Create room failed: " + (ev.error.empty() ? std::to_string(ev.status) : ev.error), 3500.0f);
+                    setProblem(describeFailedAction("create-room"), ev.error.empty() ? UNEXPECTED_ANSWER : ev.error);
                 }
             } else if (ev.tag == roomListTag_ && roomListTag_ != 0) {
                 roomListTag_ = 0;
@@ -225,10 +239,10 @@ void App::handleNetEvent(const NetEvent& ev) {
                     openRooms_ = OpenRoom::readAll(ev.data);
                 } else if (ev.status >= 400 && ev.status < 500) {
                     // The server does not have the mode any more.
-                    setStatus("Server error: " + ev.error, 3500.0f);
+                    setProblem("This server has no rooms to list any more", ev.error);
                     net_.loadMods();
                     enterMenu();
-                } else if (!areRoomsKnown_) setStatus("Server error: " + ev.error, 3000.0f);
+                } else if (!areRoomsKnown_) setProblem("Could not load the rooms", ev.error);
             } else if (ev.tag == replaysTag_ && replaysTag_ != 0) {
                 replaysTag_ = 0;
                 readReplayList(ev);
@@ -243,11 +257,11 @@ void App::handleNetEvent(const NetEvent& ev) {
                 const auto& action = ev.actionOrPath;
                 if (action == "start-game" || action == "reset-game") isStarting_ = false;
                 const bool isRefused = ev.status >= 400 && ev.status < 500;
-                if (action == "join-room" && isRefused) leaveLostRoom(ev.error, ev.status == 403 ? whyRefused() : "");
+                if (action == "join-room" && isRefused) leaveLostRoom(ev.status == 403 ? whyRefused() : ev.status == 404 ? "" : ev.error);
                 else if (action == "kick-user") {} // is repeated anyway
                 else if (action == "keep-alive") reloadRoom();
                 else {
-                    setStatus("Server error: " + ev.error + " (" + action + ")", 3000.0f);
+                    setProblem(describeFailedAction(action), ev.error);
                     // Whatever went wrong, the server's view of the room is the right one.
                     if (action != "post-message") reloadRoom();
                 }
@@ -498,15 +512,15 @@ void App::reloadRoom() {
 std::string App::whyRefused() const {
     const std::string uid = net_.userId();
     for (const auto& user : roomState_.users) if (user.userId != uid && user.displayName == config_.playerName)
-        return "The name " + user.displayName + " is taken in this room";
-    return roomState_.isLocked ? "This room is locked" : "";
+        return "Somebody there is called " + user.displayName + " too. Change your name";
+    return roomState_.isLocked ? "It is locked" : "The server does not let you in";
 }
 
-void App::leaveLostRoom(const std::string& reason, const std::string& explanation) {
+void App::leaveLostRoom(const std::string& reason) {
     // The room of a game goes when everybody has left it.
     if (isCupGame()) return openCupRoom(cup_.hub);
-    if (!explanation.empty()) setStatus(explanation, 7000.0f);
-    else setStatus(reason.empty() ? "This room is gone." : "Server error: " + reason, 3500.0f);
+    if (reason.empty()) setStatus("This room is gone");
+    else setProblem(describeFailedAction("join-room"), reason);
     roomLeaving_ = true; // there is nothing to leave any more
     leaveRoom();
 }

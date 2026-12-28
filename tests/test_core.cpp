@@ -12,6 +12,7 @@
 #include "game/battle_director.hpp"
 #include "gfx/image_decode.hpp"
 #include "net/config.hpp"
+#include "net/problems.hpp"
 #include "net/read_file.hpp"
 
 using namespace gf;
@@ -442,6 +443,11 @@ int main() {
     assert(dateText("2028-03-01T00:10:00Z", -3600) == "2028-02-29 23:10");
     assert(dateText("2027-01-01T00:10:00Z", -5 * 3600) == "2026-12-31 19:10");
     assert(dateText("soon", 0) == "soon");
+
+    for (const long status : {0L, 200L, 400L, 401L, 403L, 404L, 415L, 429L, 500L, 503L}) {
+        const std::string text = describeStatus(status);
+        assert(text.ends_with("(" + std::to_string(status) + ")") && text.size() < 56); // a line of the banner
+    }
 
     std::cout << "ALL CORE TESTS PASSED!\n";
     return 0;

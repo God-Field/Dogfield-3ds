@@ -94,7 +94,7 @@ void OfficialBackend::applyAuthResponse(const nlohmann::json& body) {
 
 bool OfficialBackend::refreshAuth(std::string& outError) {
     if (refreshToken_.empty()) {
-        outError = "No refresh token";
+        outError = "The account is not known any more";
         return false;
     }
     std::string url = std::string(FB_SECURE_TOKEN) + "/token?key=" + FB_API_KEY;
@@ -106,14 +106,14 @@ bool OfficialBackend::refreshAuth(std::string& outError) {
         body);
     isRefreshRefused_ = resp.error.empty() && resp.statusCode >= 400 && resp.statusCode < 404;
     if (!resp.ok()) {
-        outError = resp.error.empty() ? ("Refresh HTTP " + std::to_string(resp.statusCode)) : resp.error;
+        outError = resp.problem();
         return false;
     }
     try {
         applyAuthResponse(nlohmann::json::parse(resp.body));
         return !idToken_.empty();
     } catch (...) {
-        outError = "Invalid refresh JSON";
+        outError = UNEXPECTED_ANSWER;
         return false;
     }
 }
@@ -147,14 +147,14 @@ bool OfficialBackend::signIn(std::string& outError) {
     hdrs.push_back({"Content-Type", "application/json"});
     auto resp = HttpClient::request("POST", url, hdrs, "{\"returnSecureToken\":true}");
     if (!resp.ok()) {
-        outError = resp.error.empty() ? ("SignUp HTTP " + std::to_string(resp.statusCode)) : resp.error;
+        outError = resp.problem();
         return false;
     }
     try {
         applyAuthResponse(nlohmann::json::parse(resp.body));
         return !idToken_.empty() && !uid_.empty();
     } catch (...) {
-        outError = "Invalid signUp JSON";
+        outError = UNEXPECTED_ANSWER;
         return false;
     }
 }
@@ -168,7 +168,7 @@ bool OfficialBackend::deleteAccount(std::string& outError) {
         nlohmann::json body = {{"idToken", idToken_}};
         auto resp = HttpClient::request("POST", url, hdrs, body.dump());
         if (!resp.ok() && resp.statusCode != 400) {
-            outError = resp.error.empty() ? ("Delete HTTP " + std::to_string(resp.statusCode)) : resp.error;
+            outError = resp.problem();
             return false;
         }
     }
@@ -210,7 +210,7 @@ bool OfficialBackend::callFunction(
     }
     outStatus = resp.statusCode;
     if (!resp.ok()) {
-        outError = resp.error.empty() ? ("HTTP " + std::to_string(resp.statusCode)) : resp.error;
+        outError = resp.problem();
         return false;
     }
     if (resp.body.empty()) {
@@ -221,7 +221,7 @@ bool OfficialBackend::callFunction(
         outResult = nlohmann::json::parse(resp.body);
         return true;
     } catch (...) {
-        outError = "Invalid Cloud Function JSON";
+        outError = UNEXPECTED_ANSWER;
         return false;
     }
 }
@@ -267,14 +267,14 @@ bool OfficialBackend::readDoc(
         return true;
     }
     if (!resp.ok()) {
-        outError = resp.error.empty() ? ("Firestore HTTP " + std::to_string(resp.statusCode)) : resp.error;
+        outError = resp.problem();
         return false;
     }
     try {
         outDoc = decodeFirestoreDocument(nlohmann::json::parse(resp.body));
         return true;
     } catch (...) {
-        outError = "Invalid Firestore JSON";
+        outError = UNEXPECTED_ANSWER;
         return false;
     }
 }

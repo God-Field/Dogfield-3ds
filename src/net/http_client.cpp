@@ -121,6 +121,21 @@ static void configureTls(CURL* curl, const std::string& url) {
     }
 }
 
+/** Why there was no answer, for the player. */
+static std::string describe(CURLcode error) {
+    switch (error) {
+        case CURLE_URL_MALFORMAT: case CURLE_UNSUPPORTED_PROTOCOL: return "The server's address is not right";
+        case CURLE_COULDNT_RESOLVE_HOST: return "Server not found. Check the address and the Wi-Fi";
+        case CURLE_COULDNT_CONNECT: return "No connection. Is the server on, and the Wi-Fi?";
+        case CURLE_OPERATION_TIMEDOUT: return "The server does not answer";
+        case CURLE_SEND_ERROR: case CURLE_RECV_ERROR: case CURLE_GOT_NOTHING: case CURLE_PARTIAL_FILE: return "The connection was lost";
+        case CURLE_PEER_FAILED_VERIFICATION: return "No secure connection. Check the date of the 3DS";
+        case CURLE_SSL_CONNECT_ERROR: return "No secure connection to the server";
+        case CURLE_WRITE_ERROR: return "The answer of the server is too big";
+        default: return curl_easy_strerror(error);
+    }
+}
+
 HttpResponse HttpClient::request(
     const std::string& method,
     const std::string& url,
@@ -132,7 +147,7 @@ HttpResponse HttpClient::request(
     const int takenAt = generation;
     CURL* curl = takeHandle();
     if (!curl) {
-        resp.error = "curl_easy_init failed";
+        resp.error = "There is no memory left for a connection";
         return resp;
     }
 
@@ -183,7 +198,7 @@ HttpResponse HttpClient::request(
         res = curl_easy_perform(curl);
     }
     if (res != CURLE_OK) {
-        resp.error = curl_easy_strerror(res);
+        resp.error = describe(res);
     }
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &resp.statusCode);
     long sentBytes = 0;

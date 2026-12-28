@@ -241,6 +241,9 @@ private:
     // Helpers
     void loadLanguage(const std::string& langKey);
     void setStatus(const std::string& msg, float durationMs = 3000.0f);
+    void complain(const std::exception& error);
+    /** Two lines: what did not work, and why. */
+    void setProblem(const std::string& what, const std::string& why);
     void processNetEvents();
     void handleNetEvent(const NetEvent& ev);
 #ifdef GODFIELD_LOG
@@ -317,7 +320,7 @@ private:
     void reloadRoom();
     void watchTurn();
     std::string whyRefused() const;
-    void leaveLostRoom(const std::string& reason, const std::string& explanation = "");
+    void leaveLostRoom(const std::string& reason);
     void sendRoomAction(const std::string& action, const nlohmann::json& extra = nlohmann::json::object());
 
     void askText(const std::string& hint, const std::string& initial, int maxLength, std::function<void(const std::string&)> done);
