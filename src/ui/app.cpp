@@ -243,7 +243,7 @@ void App::handleNetEvent(const NetEvent& ev) {
                 const auto& action = ev.actionOrPath;
                 if (action == "start-game" || action == "reset-game") isStarting_ = false;
                 const bool isRefused = ev.status >= 400 && ev.status < 500;
-                if (action == "join-room" && isRefused) leaveLostRoom(ev.error);
+                if (action == "join-room" && isRefused) leaveLostRoom(ev.error, ev.status == 403 ? whyRefused() : "");
                 else if (action == "kick-user") {} // is repeated anyway
                 else if (action == "keep-alive") reloadRoom();
                 else {
@@ -494,10 +494,19 @@ void App::reloadRoom() {
     net_.startWatch(0, "modes/" + roomMode_ + "/rooms/" + roomId_);
 }
 
-void App::leaveLostRoom(const std::string& reason) {
+/** Servers do not say why they let nobody in with a 403, but the room shows it. */
+std::string App::whyRefused() const {
+    const std::string uid = net_.userId();
+    for (const auto& user : roomState_.users) if (user.userId != uid && user.displayName == config_.playerName)
+        return "The name " + user.displayName + " is taken in this room";
+    return roomState_.isLocked ? "This room is locked" : "";
+}
+
+void App::leaveLostRoom(const std::string& reason, const std::string& explanation) {
     // The room of a game goes when everybody has left it.
     if (isCupGame()) return openCupRoom(cup_.hub);
-    setStatus(reason.empty() ? "This room is gone." : "Server error: " + reason, 3500.0f);
+    if (!explanation.empty()) setStatus(explanation, 7000.0f);
+    else setStatus(reason.empty() ? "This room is gone." : "Server error: " + reason, 3500.0f);
     roomLeaving_ = true; // there is nothing to leave any more
     leaveRoom();
 }

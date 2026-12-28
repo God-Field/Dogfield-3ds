@@ -316,7 +316,8 @@ private:
     void keepAlive(float dtMs);
     void reloadRoom();
     void watchTurn();
-    void leaveLostRoom(const std::string& reason);
+    std::string whyRefused() const;
+    void leaveLostRoom(const std::string& reason, const std::string& explanation = "");
     void sendRoomAction(const std::string& action, const nlohmann::json& extra = nlohmann::json::object());
 
     void askText(const std::string& hint, const std::string& initial, int maxLength, std::function<void(const std::string&)> done);
