@@ -15,16 +15,16 @@ USUAL_PLACE, START, END, STEP = 0x306465, 0x100000, 0x360000, 0x100
 class Debugger:
     def __init__(self, address, port):
         self.socket = socket.create_connection((address, port), 10)
+        self.socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.waiting = b""
 
     def ask(self, text):
-        self.socket.sendall(f"${text}#{sum(text.encode()) & 255:02x}".encode())
+        self.socket.sendall(f"+${text}#{sum(text.encode()) & 255:02x}".encode())
         while True:
             start = self.waiting.find(b"$")
             end = self.waiting.find(b"#", start)
             if 0 <= start < end and len(self.waiting) >= end + 3:
                 answer, self.waiting = self.waiting[start + 1:end], self.waiting[end + 3:]
-                self.socket.sendall(b"+")
                 return answer.decode()
             data = self.socket.recv(4096)
             if not data:
