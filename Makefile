@@ -143,8 +143,8 @@ $(BUILD)/$(TARGET).smdh: meta/icon.png
 $(BUILD)/$(TARGET).3dsx: $(BUILD)/$(TARGET).elf $(BUILD)/$(TARGET).smdh $(shell find romfs -type f)
 	$(3DSXTOOL) $< $@ $(ROMFS) --smdh=$(BUILD)/$(TARGET).smdh
 
-$(BUILD)/banner.bnr: meta/banner.cgfx meta/banner.wav
-	$(BANNERTOOL) makebanner -ci meta/banner.cgfx -a meta/banner.wav -o $@
+$(BUILD)/banner.bnr: meta/banner.png meta/banner.wav
+	$(BANNERTOOL) makebanner -i meta/banner.png -a meta/banner.wav -o $@
 
 $(BUILD)/$(TARGET).cia: $(BUILD)/$(TARGET).elf $(BUILD)/$(TARGET).smdh $(BUILD)/banner.bnr meta/app.rsf $(shell find romfs -type f)
 	$(MAKEROM) -f cia -o $@ -elf $(BUILD)/$(TARGET).elf -rsf meta/app.rsf -icon $(BUILD)/$(TARGET).smdh -banner $(BUILD)/banner.bnr

@@ -12,8 +12,6 @@ import sys
 import tempfile
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
-
-import build_banner
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -328,7 +326,16 @@ def build_meta():
     # Icon 48x48
     convert_image(PUBLIC / "images" / "icon.webp", META / "icon.png", (48, 48), "RGBA", keep_aspect=True)
 
-    build_banner.build(META / "banner.cgfx")
+    # Banner 256x128: home backdrop + centered logo
+    with Image.open(PUBLIC / "images" / "screens" / "home.webp") as bg:
+        bg = bg.convert("RGBA").resize((256, 128), Image.Resampling.LANCZOS)
+        with Image.open(PUBLIC / "images" / "logo.webp") as logo:
+            logo = logo.convert("RGBA")
+            logo.thumbnail((220, 96), Image.Resampling.LANCZOS)
+            ox = (256 - logo.width) // 2
+            oy = (128 - logo.height) // 2
+            bg.alpha_composite(logo, (ox, oy))
+        bg.convert("RGB").save(META / "banner.png", "PNG")
 
     # Banner audio (<= 3s, 22050Hz 16-bit PCM WAV)
     start_mp3 = PUBLIC / "audio" / "start-game.mp3"
@@ -337,7 +344,7 @@ def build_meta():
         "-t", "2.5", "-ac", "1", "-ar", "22050", "-sample_fmt", "s16",
         str(META / "banner.wav")
     ])
-    print("Generated meta/icon.png, meta/banner.wav")
+    print("Generated meta/icon.png, meta/banner.png, meta/banner.wav")
 
 
 def main():
