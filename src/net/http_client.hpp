@@ -21,6 +21,7 @@ public:
     static void cleanupGlobal();
     /** The next requests connect anew, for example after the console slept. */
     static void forgetConnections();
+    static thread_local bool wasUnsent; // the last request of this thread failed before anything left the console
 #ifdef GODFIELD_LOG
     static thread_local std::string lastTiming; // of the last request of this thread
 #endif

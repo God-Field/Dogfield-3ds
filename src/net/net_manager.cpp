@@ -216,7 +216,7 @@ void NetManager::actionThreadEntry(void* arg) {
             ev.type = NetEventType::FunctionResult;
             ev.ok = b->callFunction(task.actionOrPath, task.payload, ev.data, ev.status, ev.error);
             // Without a connection the cards never left. Better to try again for a while than to let the player choose them again.
-            const auto isUnsent = [&ev] { return !ev.ok && ev.status == 0 && (ev.error.find("connect to server") != std::string::npos || ev.error.find("resolve host") != std::string::npos); };
+            const auto isUnsent = [&ev] { return !ev.ok && HttpClient::wasUnsent; };
             const u64 start = osGetTime();
             while (task.actionOrPath == "submit-command" && isUnsent() && osGetTime() - start < 15000 && self->running_.load() && !self->hasTasks()) {
                 svcSleepThread(500 * 1000 * 1000LL);

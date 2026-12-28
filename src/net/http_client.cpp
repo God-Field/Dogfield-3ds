@@ -6,6 +6,7 @@
 
 namespace gf {
 
+thread_local bool HttpClient::wasUnsent = false;
 #ifdef GODFIELD_LOG
 thread_local std::string HttpClient::lastTiming;
 #endif
@@ -149,6 +150,9 @@ HttpResponse HttpClient::request(
         resp.error = curl_easy_strerror(res);
     }
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &resp.statusCode);
+    long sentBytes = 0;
+    curl_easy_getinfo(curl, CURLINFO_REQUEST_SIZE, &sentBytes);
+    wasUnsent = res != CURLE_OK && sentBytes == 0;
 #ifdef GODFIELD_LOG
     double lookup = 0, connect = 0, tls = 0, total = 0;
     curl_easy_getinfo(curl, CURLINFO_NAMELOOKUP_TIME, &lookup);
