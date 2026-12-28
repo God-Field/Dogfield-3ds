@@ -2,7 +2,7 @@ build/
 vendor/
 romfs/
 meta/icon.png
-meta/banner.png
+meta/banner.cgfx
 meta/banner.wav
 *.3dsx
 *.cia
@@ -14,4 +14,5 @@ meta/banner.wav
 *.pica.o
 *.shbin
 *.shbin.o
+__pycache__/
 .DS_Store
