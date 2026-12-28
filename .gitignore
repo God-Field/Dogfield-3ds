@@ -2,7 +2,7 @@ build/
 vendor/
 romfs/
 meta/icon.png
-meta/banner.png
+meta/banner.cgfx
 meta/banner.wav
 *.3dsx
 *.cia

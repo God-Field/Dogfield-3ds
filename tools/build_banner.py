@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The moving banner of the HOME Menu: a ring of cards that turns below the logo.
+"""The moving banner of the HOME Menu: cards that orbit the logo at 45 degrees.
 
 A wrong banner freezes the HOME Menu as soon as somebody selects the game, also when an emulator shows it. check() refuses
 what is known to do that. The rules come from people who tried banners on consoles:
@@ -9,7 +9,8 @@ what is known to do that. The rules come from people who tried banners on consol
 - At most 3 bones move, and each of them has a mesh. No skinning.
 - Every mesh names its bone, and every name can be found by the search trees.
 - No see-through surfaces: holes are cut by an alpha test. Nothing shrinks to zero. Normals stay, also without light.
-- The HOME Menu turns the whole banner once in 10 seconds, so the ring needs no animation. The logo faces the viewer.
+- The HOME Menu turns the whole banner clockwise (seen from above) once in 10 seconds, starting with the animation. The logo
+  always faces the viewer. The ring leans to another side all the time, so that it seems to lean to the same side.
 - Only what is between the bars of the HOME Menu can be seen.
 
 See https://github.com/skyfloogle/pycgfx/issues/2, whose library is in third_party/cgfx, and the notes about banners in
@@ -27,7 +28,7 @@ sys.path.insert(0, str(ROOT / "third_party"))
 
 from cgfx import swizzler
 from cgfx.animation import AnimationGroupMember, AnimationGroupMemberType, GraphicsAnimationGroup
-from cgfx.canm import CANM, CANMBoneTransform, FloatAnimationCurve, FloatSegment, InterpolationType, QuantizationType, StepLinear64Key
+from cgfx.canm import CANM, CANMBoneTransform, FloatAnimationCurve, FloatSegment, InterpolationType, QuantizationType, RepeatMethod, StepLinear64Key
 from cgfx.cenv import CENV, CENVLight, CENVLightSet
 from cgfx.cflt import CFLT
 from cgfx.cgfx import CGFX
@@ -43,15 +44,15 @@ IMAGES = ROOT / "vendor" / "Dogfield" / "public" / "images"
 CARDS = ["weapons/holy-sword", "armor/angel-shield", "weapons/leaf-shuriken", "armor/pluto-ring",
          "weapons/fire-dragon-s-horn", "armor/god-shield", "sundries/smile-flower", "weapons/rain-deity-s-saber"]
 FPS = 60
-LOOP = 5 * FPS
+LOOP = 10 * FPS # a turn of the HOME Menu
 STEP = 15 # frames between two keys of a swinging movement
 MAX_SIZE, MAX_MOVING, MAX_TRIANGLES, ALIGNMENT = 0x80000, 3, 2000, 128
 
 # The camera of the HOME Menu is at (0, 1, 44.786) and sees 30 degrees from top to bottom: 24 units at the logo, of which
 # its bars cover the upper 4 and the lower 3.
-RING_RADIUS, RING_HEIGHT = 11.5, -2.7
-CARD_SIZE, CARD_RADIUS = 4.4, 0.7
-LOGO_WIDTH, LOGO_HEIGHT = 21.0, 4.6
+RING_RADIUS, RING_HEIGHT, RING_TILT = 8.6, 0.6, math.radians(45)
+CARD_SIZE, CARD_RADIUS = 3.8, 0.6
+LOGO_WIDTH, LOGO_HEIGHT = 21.0, 0.6
 
 
 class Part:
@@ -66,6 +67,12 @@ def swing(center, amount, times, phase=0.0):
     return [center + amount * math.sin(2 * math.pi * (times * frame / LOOP + phase)) for frame in range(0, LOOP + 1, STEP)]
 
 
+def lean(angle):
+    """The rotation (first x, then y, then z) by RING_TILT around a level axis, which points to the viewer at angle 0."""
+    x, z, c, s = math.sin(angle), math.cos(angle), math.cos(RING_TILT), math.sin(RING_TILT)
+    return (math.atan2(x * s, c + z * z * (1 - c)), math.asin(x * z * (1 - c)), math.atan2(z * s, c + x * x * (1 - c)))
+
+
 def face(width, height, uv, is_back=False, radius=0.0, steps=5):
     """The outline of a picture, counterclockwise from where it is seen. Backs show the same picture, readable from behind."""
     left, top, right, bottom = uv # counted from the upper left corner
@@ -76,6 +83,11 @@ def face(width, height, uv, is_back=False, radius=0.0, steps=5):
             points.append((x * (width / 2 - radius) + radius * math.cos(angle), y * (height / 2 - radius) + radius * math.sin(angle)))
     return [((-x if is_back else x, y, 0), (0, 0, -1 if is_back else 1),
              (left + (x / width + 0.5) * (right - left), bottom + (y / height + 0.5) * (top - bottom))) for x, y in points]
+
+
+def roll(outline, angle):
+    return [((x * math.cos(angle) - y * math.sin(angle), x * math.sin(angle) + y * math.cos(angle), z), normal, uv)
+            for (x, y, z), normal, uv in outline]
 
 
 def on_ring(outline, angle):
@@ -94,13 +106,16 @@ def make_parts(logo_box):
     for i in range(len(CARDS)):
         column, row = i % 4, i // 4
         uv = ((column + inset) / 4, (row + inset) / 2, (column + 1 - inset) / 4, (row + 1 - inset) / 2)
-        cards += [on_ring(face(CARD_SIZE, CARD_SIZE, uv, is_back, CARD_RADIUS), 2 * math.pi * i / len(CARDS)) for is_back in (False, True)]
+        for is_back in (False, True): # upright in front of the logo, and also behind it, where the other side is seen
+            card = roll(face(CARD_SIZE, CARD_SIZE, uv, is_back, CARD_RADIUS), RING_TILT if is_back else -RING_TILT)
+            cards.append(on_ring(card, 2 * math.pi * i / len(CARDS)))
     left, top, right, bottom = logo_box
     height = LOGO_WIDTH * (bottom - top) / (right - left)
+    leaning = [lean(2 * math.pi * frame / LOOP) for frame in range(0, LOOP + 1, STEP)]
     return [
-        Part("Ring", None, (0, RING_HEIGHT, 0), cards, "Cards"),
+        Part("Ring", None, (0, RING_HEIGHT, 0), cards, "Cards", {f"rot_{axis}": list(values) for axis, values in zip("xyz", zip(*leaning))}),
         Part("Logo", None, (0, LOGO_HEIGHT, 0), [face(LOGO_WIDTH, height, (left / 256, top / 128, right / 256, bottom / 128))], "Logo",
-             {"pos_y": swing(LOGO_HEIGHT, 0.35, 1)}, is_facing=True),
+             {"pos_y": swing(LOGO_HEIGHT, 0.35, 2)}, is_facing=True),
     ]
 
 
@@ -207,6 +222,7 @@ def make_curve(values):
     curve.start_frame = segment.start_frame = 0.0
     curve.end_frame = segment.end_frame = float(LOOP)
     segment.interpolation, segment.quantization = InterpolationType.Linear, QuantizationType.StepLinear64
+    curve.pre_repeat_method = curve.post_repeat_method = RepeatMethod.Repeat
     segment.keys = [StepLinear64Key(LOOP * i / (len(values) - 1), value) for i, value in enumerate(values)]
     curve.segments.append(segment)
     return curve
@@ -222,9 +238,12 @@ def add_bones(model, parts):
         bone = bones[part.name] = Bone()
         bone.name = part.name
         bone.position = Vector3(*part.position)
+        bone.rotation = Vector3(*(part.moves.get(f"rot_{axis}", [0])[0] for axis in "xyz"))
         bone.billboard_mode = BillboardMode.YAxial if part.is_facing else BillboardMode.Off
         bone.flags = (BoneFlag.IsNeedRendering | BoneFlag.IsLocalMatrixCalculate | BoneFlag.IsWorldMatrixCalculate
-                      | BoneFlag.IsScaleOne | BoneFlag.IsUniformScale | BoneFlag.IsRotateZero)
+                      | BoneFlag.IsScaleOne | BoneFlag.IsUniformScale)
+        if not any(f"rot_{axis}" in part.moves for axis in "xyz"):
+            bone.flags |= BoneFlag.IsRotateZero
         skeleton.bones.add(bone.name, bone)
         bone.joint_id = skeleton.bones.get_index(bone.name)
         parent = bone.parent = bones[part.parent]
@@ -324,6 +343,8 @@ def make_cgfx(parts, cards, logo):
             for axis, value in zip("xyz", part.position): # all three, also those that stay
                 key = f"pos_{axis}"
                 setattr(transform, key, make_curve(part.moves.get(key, [value, value])))
+                if f"rot_{axis}" in part.moves:
+                    setattr(transform, f"rot_{axis}", make_curve(part.moves[f"rot_{axis}"]))
             animation.member_animations_data.add(part.name, transform)
     return cgfx
 
