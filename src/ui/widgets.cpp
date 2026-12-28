@@ -285,7 +285,10 @@ void App::drawArt(const std::string& key, const std::string& name, uint32_t colo
 void App::drawItemArt(const ItemDefinition& item, float x, float y, float size, float turn) {
     const std::string key = item.imageKey();
     if (std::fabs(turn) > 1.0f && assets_.hasSprite(key)) paint_.standing(key, x, y, size, size, turn);
-    else drawArt(key, item.name, itemColor(item), x, y, size, size);
+    else {
+        if (item.isAdded) paint_.rect(x, y, size, size, MINT_PALE); // pictures of mods may be see-through
+        drawArt(key, item.name, itemColor(item), x, y, size, size);
+    }
 }
 
 void App::drawItemBubble(float x, float y, float w, const ItemDefinition& item, const ItemDisplay& display, bool isDisguised, float turn) {

@@ -444,7 +444,7 @@ void App::drawTargets(float x, float y, float w, float h) {
 void App::drawCardNote(float x, float y, float w, float h, const ItemDefinition& item) {
     const uint32_t color = itemColor(item);
     const ItemSummary words = summarizeItem(item, i18n_);
-    const std::string kind = i18n_.reference(item.category);
+    const std::string kind = i18n_.reference(item.shownCategory());
     const bool isOnHand = item.attack > 0 || (item.category == "armor" && item.defense > 0) || words.primary.empty();
     const std::string& about = !words.markup.empty() ? words.markup : words.secondary;
     const bool hasEnd = item.price > 0 || item.cost > 0, hasMiddle = !isOnHand || !about.empty();
