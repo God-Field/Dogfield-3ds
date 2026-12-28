@@ -10,7 +10,7 @@ import struct
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "third_party"))
@@ -39,28 +39,31 @@ MAX_SIZE = 0x80000
 
 # The camera of the HOME Menu is at (0, 1, 44.786) and sees 30 degrees from top to bottom: 24 units at the logo.
 RING_RADIUS, RING_TILT, RING_HEIGHT = 11.5, math.radians(22), 0.6
-CARD_SIZE = 4.4
+CARD_SIZE, CARD_RADIUS = 4.4, 0.7
 LOGO_WIDTH = 23.0
 
 
 class Part:
     """A bone with its pictures and its movement, which is a list of values for frames that are STEP apart, or two for a straight line."""
 
-    def __init__(self, name, parent=None, position=(0, 0, 0), rotation=(0, 0, 0), quads=(), material=None, moves=None):
+    def __init__(self, name, parent=None, position=(0, 0, 0), rotation=(0, 0, 0), faces=(), material=None, moves=None):
         self.name, self.parent, self.position, self.rotation = name, parent, position, rotation
-        self.quads, self.material, self.moves = quads, material, moves or {}
+        self.faces, self.material, self.moves = faces, material, moves or {}
 
 
 def swing(center, amount, times, phase=0.0):
     return [center + amount * math.sin(2 * math.pi * (times * frame / LOOP + phase)) for frame in range(0, LOOP + 1, STEP)]
 
 
-def quad(width, height, uv, is_back=False):
-    """Its corners from the lower left, counterclockwise from where it is seen. Backs show the same picture, readable from behind."""
-    x, y = width / 2, height / 2
+def face(width, height, uv, is_back=False, radius=0.0, steps=6):
+    """The outline of a picture, counterclockwise from where it is seen. Backs show the same picture, readable from behind."""
     u0, v0, u1, v1 = uv
-    xs = (x, -x, -x, x) if is_back else (-x, x, x, -x)
-    return [((xs[i], (-y, -y, y, y)[i], 0), (0, 0, -1 if is_back else 1), ((u0, u1, u1, u0)[i], (v0, v0, v1, v1)[i])) for i in range(4)]
+    points = []
+    for x, y, start in ((1, 1, 0), (-1, 1, 90), (-1, -1, 180), (1, -1, 270)):
+        for i in range(steps + 1 if radius else 1):
+            angle = math.radians(start + 90 * i / steps)
+            points.append((x * (width / 2 - radius) + radius * math.cos(angle), y * (height / 2 - radius) + radius * math.sin(angle)))
+    return [((-x if is_back else x, y, 0), (0, 0, -1 if is_back else 1), (u0 + (x / width + 0.5) * (u1 - u0), v0 + (y / height + 0.5) * (v1 - v0))) for x, y in points]
 
 
 def make_parts(logo_box):
@@ -72,7 +75,7 @@ def make_parts(logo_box):
         inset = 0.5 / 64
         uv = ((column + inset) / 4, 1 - (row + 1 - inset) / 2, (column + 1 - inset) / 4, 1 - (row + inset) / 2)
         cards.append(Part(f"Card{i}", "Ring", (RING_RADIUS * math.sin(angle), 0, RING_RADIUS * math.cos(angle)), (0, angle, 0),
-                          [quad(CARD_SIZE, CARD_SIZE, uv), quad(CARD_SIZE, CARD_SIZE, uv, True)], "Cards",
+                          [face(CARD_SIZE, CARD_SIZE, uv, is_back, CARD_RADIUS) for is_back in (False, True)], "Cards",
                           {"pos_y": swing(0, 0.35, 2, i / count * 2)}))
     left, top, right, bottom = logo_box
     height = LOGO_WIDTH * (bottom - top) / (right - left)
@@ -80,7 +83,7 @@ def make_parts(logo_box):
         Part("Tilt", None, (0, RING_HEIGHT, 0), (RING_TILT, 0, 0)),
         Part("Ring", "Tilt", moves={"rot_y": [0, -2 * math.pi]}),
         *cards,
-        Part("Logo", None, (0, 1, 0), (0, 0, 0), [quad(LOGO_WIDTH, height, (left / 256, 1 - bottom / 128, right / 256, 1 - top / 128))], "Logo",
+        Part("Logo", None, (0, 1, 0), (0, 0, 0), [face(LOGO_WIDTH, height, (left / 256, 1 - bottom / 128, right / 256, 1 - top / 128))], "Logo",
              {"rot_y": swing(0, math.radians(13), 2), "rot_x": swing(0, math.radians(4), 1, 0.25), "pos_y": swing(1, 0.35, 2, 0.25)}),
     ]
 
@@ -89,12 +92,9 @@ def make_pictures():
     cards = Image.new("RGB", (256, 128))
     for i, name in enumerate(CARDS):
         with Image.open(IMAGES / "items" / f"{name}.webp") as image:
-            card = Image.new("RGB", (64, 64), "#fdfdf0") # its frame
-            face = Image.new("RGBA", (56, 56), "white")
-            face.alpha_composite(image.convert("RGBA").resize((56, 56), Image.Resampling.LANCZOS))
-            card.paste(face.convert("RGB"), (4, 4))
-            ImageDraw.Draw(card).rectangle((0, 0, 63, 63), outline="#00906c")
-        cards.paste(card, (i % 4 * 64, i // 4 * 64))
+            card = Image.new("RGBA", (64, 64), "white")
+            card.alpha_composite(image.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS))
+        cards.paste(card.convert("RGB"), (i % 4 * 64, i // 4 * 64))
     logo = Image.new("RGBA", (256, 128))
     with Image.open(IMAGES / "logo.webp") as image:
         image = image.convert("RGBA")
@@ -164,10 +164,15 @@ def add_shape(model, part, bone_id):
     primitives.related_bones.add(bone_id)
     primitives.primitives.add(primitive)
     indices.data_type = DataType.UByte
-    indices.face_data = bytes(4 * i + corner for i in range(len(part.quads)) for corner in (0, 1, 2, 0, 2, 3))
+    first, numbers = 0, []
+    for outline in part.faces:
+        for i in range(1, len(outline) - 1): # a fan from its first corner
+            numbers += [first, first + i, first + i + 1]
+        first += len(outline)
+    indices.face_data = bytes(numbers)
     primitive.index_streams.add(indices)
     primitive.buffer_objects.add(0)
-    corners = [corner for one in part.quads for corner in one]
+    corners = [corner for outline in part.faces for corner in outline]
     usages = (VertexAttributeUsage.Position, VertexAttributeUsage.Normal, VertexAttributeUsage.TextureCoordinate0)
     for index, usage in enumerate(usages):
         stream = VertexStream()
@@ -283,7 +288,7 @@ def make_cgfx(parts, cards, logo):
     model.materials.add("Cards", make_material("Cards", add_texture(cgfx, "cards", cards, TextureFormat.RGB565), luts, False))
     model.materials.add("Logo", make_material("Logo", add_texture(cgfx, "logo", dither(logo), TextureFormat.RGBA4), luts, True))
     for part in parts:
-        if part.quads:
+        if part.faces:
             add_shape(model, part, bones[part.name].joint_id)
     add_animation_groups(model)
 
