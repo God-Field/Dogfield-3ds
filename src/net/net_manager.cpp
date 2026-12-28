@@ -67,6 +67,13 @@ void NetManager::pushEvent(NetEvent ev) {
     LightLock_Unlock(&queueLock_);
 }
 
+bool NetManager::hasTasks() {
+    LightLock_Lock(&queueLock_);
+    const bool has = !taskQueue_.empty();
+    LightLock_Unlock(&queueLock_);
+    return has;
+}
+
 bool NetManager::pollEvent(NetEvent& outEvent) {
     LightLock_Lock(&queueLock_);
     if (eventQueue_.empty()) {
@@ -192,6 +199,7 @@ void NetManager::actionThreadEntry(void* arg) {
 
         NetEvent ev;
         ev.tag = task.tag;
+        [[maybe_unused]] int tries = 1;
         ev.actionOrPath = task.actionOrPath;
 
         const auto b = self->currentBackend();
@@ -207,13 +215,22 @@ void NetManager::actionThreadEntry(void* arg) {
         } else if (task.kind == ActionTask::CallFunction) {
             ev.type = NetEventType::FunctionResult;
             ev.ok = b->callFunction(task.actionOrPath, task.payload, ev.data, ev.status, ev.error);
+            // Without a connection the cards never left. Better to try again for a while than to let the player choose them again.
+            const auto isUnsent = [&ev] { return !ev.ok && ev.status == 0 && (ev.error.find("connect to server") != std::string::npos || ev.error.find("resolve host") != std::string::npos); };
+            const u64 start = osGetTime();
+            while (task.actionOrPath == "submit-command" && isUnsent() && osGetTime() - start < 15000 && self->running_.load() && !self->hasTasks()) {
+                svcSleepThread(500 * 1000 * 1000LL);
+                ev.error.clear();
+                ++tries;
+                ev.ok = b->callFunction(task.actionOrPath, task.payload, ev.data, ev.status, ev.error);
+            }
         } else if (task.kind == ActionTask::ReadDoc) {
             ev.type = NetEventType::DocResult;
             ev.ok = b->readDoc(task.actionOrPath, ev.data, ev.status, ev.error);
         }
 
 #ifdef GODFIELD_LOG
-        ev.timing = HttpClient::lastTiming;
+        ev.timing = HttpClient::lastTiming + " tries=" + std::to_string(tries);
 #endif
         self->pushEvent(std::move(ev));
     }

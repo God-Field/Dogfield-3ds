@@ -62,6 +62,7 @@ public:
     bool pollEvent(NetEvent& outEvent);
 
 private:
+    bool hasTasks();
     struct ActionTask {
         enum Kind { SignIn, DeleteAccount, CallFunction, ReadDoc } kind;
         uint32_t tag = 0;

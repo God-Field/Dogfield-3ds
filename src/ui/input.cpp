@@ -29,10 +29,10 @@ void InputState::update() {
         up = key;
         static constexpr uint32_t KEYS[] = {KEY_A, KEY_A, KEY_A, KEY_A, KEY_X, KEY_X, KEY_X, KEY_X, KEY_X, KEY_DUP, KEY_DDOWN, KEY_DLEFT, KEY_DRIGHT, KEY_DRIGHT, KEY_L, KEY_R, KEY_B, KEY_ZL, KEY_ZL, KEY_ZR};
         const int choice = std::rand() % 100;
-        key = choice < 75 ? KEYS[std::rand() % std::size(KEYS)] : choice < 97 ? static_cast<uint32_t>(KEY_TOUCH) : choice == 97 && std::rand() % 4 == 0 ? static_cast<uint32_t>(KEY_Y) : choice == 98 && std::rand() % 8 == 0 ? static_cast<uint32_t>(KEY_START) : 0;
+        key = choice < 75 ? KEYS[std::rand() % std::size(KEYS)] : choice < 97 ? static_cast<uint32_t>(KEY_TOUCH) : choice == 97 && std::rand() % 4 == 0 ? static_cast<uint32_t>(KEY_Y) : choice == 98 && std::rand() % 100 == 0 ? static_cast<uint32_t>(KEY_START) : 0;
         if (key == KEY_TOUCH) tp = {static_cast<u16>(std::rand() % 320), static_cast<u16>(std::rand() % 240)};
         // Leaves a battle only now and then.
-        if (key == KEY_TOUCH && tp.px < 50 && tp.py < 24 && std::rand() % 20) tp.py += 100;
+        if (key == KEY_TOUCH && tp.px < 50 && tp.py < 24 && std::rand() % 300) tp.py += 100;
         down = repeats = key;
         rest = 1 + std::rand() % (std::rand() % 30 == 0 ? 60 : 3);
         pad = std::rand() % 4 ? circlePosition{} : circlePosition{static_cast<s16>(std::rand() % 300 - 150), static_cast<s16>(std::rand() % 300 - 150)};
