@@ -422,26 +422,47 @@ void App::drawTargets(float x, float y, float w, float h) {
     }
 }
 
-/** A card in words. Its picture, and its attack or defense, are on the hand already. */
+/**
+ * A card in words, as plates in a frame like on the cards themselves: name and kind, what it does, and what it costs.
+ * Its picture, and its attack or defense, are on the hand already.
+ */
 void App::drawCardNote(float x, float y, float w, float h, const ItemDefinition& item) {
     const uint32_t color = itemColor(item);
     const ItemSummary words = summarizeItem(item, i18n_);
     const std::string kind = i18n_.reference(item.category);
     const bool isOnHand = item.attack > 0 || (item.category == "armor" && item.defense > 0) || words.primary.empty();
     const std::string& about = !words.markup.empty() ? words.markup : words.secondary;
-    paint_.framed(x, y, w, h, 9, MINT_PALE, PAGE, 1);
-    paint_.text(item.name, x + 8, y, 116, h, {18, color, true});
-    const bool hasEnd = item.price > 0 || item.cost > 0;
-    const float left = x + 132, room = w - 140 - (hasEnd ? 50 : 0), line = about.empty() ? h : 17;
-    paint_.text(isOnHand ? kind : words.primary, left, y + (about.empty() ? 0 : 1), room, line, {14, color, !isOnHand});
-    if (!about.empty()) paint_.paragraph(about, left, y + 17, room, h - 18, {12, color}, 1.0f, true);
+    const bool hasEnd = item.price > 0 || item.cost > 0, hasMiddle = !isOnHand || !about.empty();
+    const float pad = 3, gap = 2, end = hasEnd ? 46 : 0, inner = w - 2 * pad - (hasEnd ? end + gap : 0);
+    const float top = y + pad, height = h - 2 * pad, nameWidth = hasMiddle ? 122 : inner;
+    auto plate = [&](float left, float width, uint32_t ground) { paint_.round(left, top, width, height, 5, ground); };
+
+    paint_.round(x, y, w, h, 8, PAGE);
+    float left = x + pad;
+    plate(left, nameWidth, MINT_PALE);
+    paint_.text(item.name, left + 5, top + 1, nameWidth - 10, 20, {17, color, true, Align::Center});
+    const float tag = std::min(nameWidth - 12, paint_.width(kind, 11, true) + 16);
+    paint_.round(left + (nameWidth - tag) / 2, top + 21, tag, 13, 6, color);
+    paint_.text(kind, left + (nameWidth - tag) / 2 + 5, top + 21, tag - 10, 13, {11, MINT, true, Align::Center});
+    left += nameWidth + gap;
+
+    if (hasMiddle) {
+        const float room = inner - nameWidth - gap;
+        plate(left, room, CREAM);
+        const float line = isOnHand ? 0 : about.empty() ? height : 16;
+        if (!isOnHand) paint_.text(words.primary, left + 6, top + (about.empty() ? 0 : 1), room - 12, line, {15, color, true, Align::Center});
+        if (!about.empty()) paint_.paragraph(about, left + 6, top + line, room - 12, height - line, {isOnHand ? 13.0f : 12.0f, TEXT, false, Align::Center}, 1.0f, true);
+        left += room + gap;
+    }
+
     if (item.price > 0) {
-        paint_.framed(x + w - 42, y + 3, 36, 36, 18, YELLOW_PALE, KHAKI, 1);
-        paint_.text(fillField(i18n_.game("priceCP"), "price", std::to_string(item.price)), x + w - 40, y + 3, 32, 36, {16, TEXT, false, Align::Center});
+        plate(left, end, MINT_PALE);
+        paint_.framed(left + (end - 34) / 2, top + 1, 34, 34, 17, YELLOW_PALE, KHAKI, 2);
+        paint_.text(fillField(i18n_.game("priceCP"), "price", std::to_string(item.price)), left + (end - 28) / 2, top + 1, 28, 34, {16, TEXT, true, Align::Center});
     } else if (item.cost > 0) {
-        paint_.round(x + w - 48, y + 5, 42, 32, 6, PERIWINKLE);
-        paint_.text(i18n_.game("cost"), x + w - 46, y + 6, 38, 14, {12, LAVENDER, false, Align::Center});
-        paint_.text(fillField(i18n_.game("costMP"), "mp", std::to_string(item.cost)), x + w - 46, y + 20, 38, 16, {14, LAVENDER, true, Align::Center});
+        plate(left, end, PERIWINKLE);
+        paint_.text(i18n_.game("cost"), left + 3, top + 3, end - 6, 13, {11, LAVENDER, false, Align::Center});
+        paint_.text(fillField(i18n_.game("costMP"), "mp", std::to_string(item.cost)), left + 3, top + 16, end - 6, 17, {15, LAVENDER, true, Align::Center});
     }
 }
 

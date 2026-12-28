@@ -36,7 +36,7 @@ CORNER_RADII = [*range(2, 21), 24, 28, 32, 36]
 FONT_WEIGHTS = {"regular": 400, "bold": 700}
 FONT_PIXELS = (12, 24)
 FONT_RANGES = [(0x20, 0x7E), (0xA0, 0x17F), (0x18F, 0x18F), (0x1E9E, 0x1E9E), (0x400, 0x45F), (0x2010, 0x2027),
-               (0x2030, 0x203A), (0x20AC, 0x20AC), (0x2122, 0x2122), (0x2212, 0x2212)]
+               (0x2030, 0x203A), (0x20AC, 0x20AC), (0x20BA, 0x20BA), (0x20BD, 0x20BD), (0x2122, 0x2122), (0x2212, 0x2212)]
 # Roboto has no Asian letters. These languages get the ones that their texts use, in their own regional shapes.
 ASIAN_FONTS = Path("/usr/share/fonts/opentype/noto")
 ASIAN_LANGUAGES = {"ja": 0, "ko": 1, "zh-hans": 2, "zh-hant": 3}  # with the number of the font in the collection

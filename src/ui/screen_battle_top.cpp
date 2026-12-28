@@ -16,6 +16,10 @@ static constexpr float PANEL_TOP = 186, PANEL_HEIGHT = 21, ROSTER_LEFT = 308, RO
 static constexpr float effectY(float design) { return 20 + design * 0.5f; }
 
 static float sideX(Side side) { return side == Side::Left ? 0.0f : HALF; }
+/** Near pictures look larger, and further away from the middle of the screen, which would push those at its edge out of it. */
+static float nearness(float depth) { return 1 - depth * 0.125f; }
+static float steadyX(float x, float depth) { return 200 + (x - 200) * nearness(depth); }
+static float steadyY(float y, float depth) { return 120 + (y - 120) * nearness(depth); }
 static float easeOut(float t) { t = std::clamp(t, 0.0f, 1.0f); return 1 - (1 - t) * (1 - t); }
 static float easeIn(float t) { t = std::clamp(t, 0.0f, 1.0f); return t * t; }
 
@@ -143,9 +147,10 @@ void App::renderTopBattle() {
     drawScenery(true);
     if (previewItem_ && previewSeen_ > 0) {
         const float arrival = 1 - easeOut(previewMs_ / 220), left = sideX(board.targetSide()) + CARD_LEFT;
-        paint_.setDepth(0.7f + arrival * 0.4f);
+        const float depth = 0.7f + arrival * 0.4f;
+        paint_.setDepth(depth);
         paint_.setAlpha(previewSeen_);
-        drawCardPanel(left + CARD_WIDTH / 2, 113, 0.93f, std::sin(timeSec_ * 1.5f) * 5 + arrival * 60, std::sin(timeSec_ * 1.1f) * 2);
+        drawCardPanel(steadyX(left + CARD_WIDTH / 2, depth), 113, 0.93f, std::sin(timeSec_ * 1.5f) * 5 + arrival * 60, std::sin(timeSec_ * 1.1f) * 2);
         paint_.setAlpha(1.0f);
     }
     for (const auto& effect : battle_->effects()) drawEffect(effect);
@@ -432,8 +437,9 @@ void App::drawEffect(const PlayingEffect& effect) {
             seen = 1 - t;
         }
         paint_.setAlpha(seen);
-        paint_.setDepth(0.3f + 0.5f * seen);
-        paint_.standing("guardians/large/" + effect.guardian, left, y, 142, 142, 0);
+        const float depth = 0.3f + 0.5f * seen, size = 142 * nearness(depth);
+        paint_.setDepth(depth);
+        paint_.standing("guardians/large/" + effect.guardian, steadyX(left + 71, depth) - size / 2, steadyY(y + 71, depth) - size / 2, size, size, 0);
         paint_.setAlpha(1.0f);
     } else if (effect.kind == "exchange") {
         // The values before, an arrow, and the values after
