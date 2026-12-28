@@ -20,7 +20,7 @@ A native C++20 Nintendo (New) 3DS client for [God-Field/Dogfield](https://github
   - The card under the cursor is shown large on the top screen. Hands of any size fit (18 cards by default, up to 99 by room rules), and Discard is a button of its own. Gifts drop in, open, and slide to their sorted place. Targets can be tapped under the hand.
   - **Battle motion** in Settings: attacks lean in, hits push back and heavy damage shakes the board. Off keeps the board calm; the timing is the same.
 - **Cards of mods**: rooms can have cards, curses, elements, guardians and categories of [mods](https://github.com/God-Field/Dogfield-mods), and changes to the original cards. They come from `/mods.json` and from the setup of the room, are in the Bible while the room has them, and get their pictures from the server. Until a picture is there, the card has its first letter. What a mod does in its own `client.tsx` does not exist here, except for the Moon Amulet, which can be used on the dead, and the lightning of Storm.
-- **HOME Menu**: the `.cia` has a moving 3D banner, where cards circle around the logo (`tools/build_banner.py`).
+- **HOME Menu**: the `.cia` has a moving 3D banner, where cards circle around the logo (`tools/build_banner.py`), and a start logo of its own (`tools/build_logo.py`).
 - **Mod-Ready Data Architecture**:
   - Item catalog, rules, translations, and sprite manifest (`romfs/gfx/manifest.json`) are data-driven to support future mod content.
 
@@ -103,4 +103,4 @@ For longer runs against a checkout of Dogfield whose dependencies are installed:
 
 This is a fan project without any tie to the makers of God Field. The pictures, sounds and texts of the game are not in this repository: `tools/build_assets.py` takes them from your clone of [Dogfield](https://github.com/God-Field/Dogfield), whose client this one follows.
 
-`third_party/` has [JSON for Modern C++](https://github.com/nlohmann/json) (MIT), [stb_image](https://github.com/nothings/stb) (MIT or public domain), the library of [pycgfx](https://github.com/skyfloogle/pycgfx) (MIT), which writes the banner, and simplewebp by Miku AuahDark (BSD, with code of Google's libwebp). Their licenses are with the files.
+`third_party/` has [JSON for Modern C++](https://github.com/nlohmann/json) (MIT), [stb_image](https://github.com/nothings/stb) (MIT or public domain), the library of [pycgfx](https://github.com/skyfloogle/pycgfx) (MIT), which writes the banner,, the "Homebrew" start logo of [makerom](https://github.com/3DSGuy/Project_CTR) (MIT), whose animation the start logo uses, and simplewebp by Miku AuahDark (BSD, with code of Google's libwebp). Their licenses are with the files.
