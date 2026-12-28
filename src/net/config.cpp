@@ -1,23 +1,9 @@
 #include "config.hpp"
 #include <fstream>
-#include <sys/stat.h>
 #include "json.hpp"
+#include "save_file.hpp"
 
 namespace gf {
-
-static void ensureParentDir(const std::string& filePath) {
-    auto slash = filePath.find_last_of('/');
-    if (slash == std::string::npos) return;
-    std::string dir = filePath.substr(0, slash);
-    // Create recursively for sdmc:/3ds/godfield-3ds
-    for (size_t i = 1; i < dir.size(); ++i) {
-        if (dir[i] == '/') {
-            std::string sub = dir.substr(0, i);
-            if (sub != "sdmc:") mkdir(sub.c_str(), 0777);
-        }
-    }
-    mkdir(dir.c_str(), 0777);
-}
 
 bool AppConfig::load(const std::string& path) {
     std::ifstream f(path);
@@ -46,10 +32,7 @@ bool AppConfig::load(const std::string& path) {
     }
 }
 
-bool AppConfig::save(const std::string& path) const {
-    ensureParentDir(path);
-    std::ofstream f(path);
-    if (!f.is_open()) return false;
+void AppConfig::save(const std::string& path) const {
     nlohmann::json j = {
         {"playerName", playerName},
         {"language", language},
@@ -65,8 +48,7 @@ bool AppConfig::save(const std::string& path) const {
         {"lastRoomId", lastRoomId},
         {"lastServer", lastServer}
     };
-    f << j.dump(2);
-    return f.good();
+    saveFile(path, j.dump(2));
 }
 
 bool AccountStore::load(const std::string& path) {
@@ -91,10 +73,7 @@ bool AccountStore::load(const std::string& path) {
     }
 }
 
-bool AccountStore::save(const std::string& path) const {
-    ensureParentDir(path);
-    std::ofstream f(path);
-    if (!f.is_open()) return false;
+void AccountStore::save(const std::string& path) const {
     nlohmann::json j = nlohmann::json::object();
     for (const auto& [k, v] : accounts_) {
         j[k] = {
@@ -103,8 +82,7 @@ bool AccountStore::save(const std::string& path) const {
             {"refreshToken", v.refreshToken}
         };
     }
-    f << j.dump(2);
-    return f.good();
+    saveFile(path, j.dump(2));
 }
 
 const SavedAccount* AccountStore::get(const std::string& serverKey) const {

@@ -1,6 +1,6 @@
 #include "assets.hpp"
 #include "json.hpp"
-#include "read_file.hpp"
+#include "net/read_file.hpp"
 
 namespace gf {
 

@@ -107,6 +107,8 @@ HttpResponse HttpClient::request(
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
     configureTls(curl, url);
+    // Dogfield's server closes a connection after 5 quiet seconds.
+    curl_easy_setopt(curl, CURLOPT_MAXAGE_CONN, url.rfind("https://", 0) == 0 ? 100L : 4L);
 
     if (method == "POST") {
         curl_easy_setopt(curl, CURLOPT_POST, 1L);
@@ -135,6 +137,14 @@ HttpResponse HttpClient::request(
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &resp.body);
 
     CURLcode res = curl_easy_perform(curl);
+    long connects = 1;
+    curl_easy_getinfo(curl, CURLINFO_NUM_CONNECTS, &connects);
+    if (connects == 0 && (res == CURLE_SEND_ERROR || res == CURLE_BAD_FUNCTION_ARGUMENT)) {
+        // The server had closed the old connection, so the request never left.
+        resp.body.clear();
+        curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
+        res = curl_easy_perform(curl);
+    }
     if (res != CURLE_OK) {
         resp.error = curl_easy_strerror(res);
     }

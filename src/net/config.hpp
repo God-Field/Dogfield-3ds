@@ -43,13 +43,13 @@ struct AppConfig {
     }
 
     bool load(const std::string& path = GODFIELD_DATA "config.json");
-    bool save(const std::string& path = GODFIELD_DATA "config.json") const;
+    void save(const std::string& path = GODFIELD_DATA "config.json") const;
 };
 
 class AccountStore {
 public:
     bool load(const std::string& path = GODFIELD_DATA "accounts.json");
-    bool save(const std::string& path = GODFIELD_DATA "accounts.json") const;
+    void save(const std::string& path = GODFIELD_DATA "accounts.json") const;
 
     const SavedAccount* get(const std::string& serverKey) const;
     void set(const std::string& serverKey, const SavedAccount& acc);

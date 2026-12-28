@@ -215,7 +215,11 @@ int main() {
     cfg.playerName = "Tester";
     cfg.serverProfile = "dogfield";
     cfg.dogfieldUrl = "http://127.0.0.1:8787";
-    assert(cfg.save("/tmp/gf_test_cfg.json"));
+    // Saving writes over the old file, which may be longer.
+    gf::AppConfig longer = cfg;
+    longer.roomPassword = std::string(6000, 'x');
+    longer.save("/tmp/gf_test_cfg.json");
+    cfg.save("/tmp/gf_test_cfg.json");
     AppConfig cfg2;
     assert(cfg2.load("/tmp/gf_test_cfg.json"));
     assert(cfg2.playerName == "Tester");
@@ -232,7 +236,7 @@ int main() {
 
     AccountStore accs;
     accs.set("official", SavedAccount{"uid_off", "", "ref_123"});
-    assert(accs.save("/tmp/gf_test_accs.json"));
+    accs.save("/tmp/gf_test_accs.json");
     AccountStore accs2;
     assert(accs2.load("/tmp/gf_test_accs.json"));
     assert(accs2.get("official")->refreshToken == "ref_123");

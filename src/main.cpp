@@ -4,6 +4,7 @@
 #include "gfx/assets.hpp"
 #include "gfx/stereo_renderer.hpp"
 #include "net/http_client.hpp"
+#include "net/save_file.hpp"
 #include "ui/app.hpp"
 
 static bool hasSlept = false;
@@ -55,6 +56,7 @@ int main(int argc, char* argv[]) {
         aptUnhook(&aptCookie);
     }
 
+    gf::finishSaves();
     audio.shutdown();
     assets.shutdown();
     gfx.shutdown();

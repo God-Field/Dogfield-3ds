@@ -1,13 +1,13 @@
 #include "app.hpp"
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #ifdef GODFIELD_LOG
 #include <malloc.h>
 #endif
 #include "game/decode.hpp"
 #include "game/rules_engine.hpp"
-#include "gfx/read_file.hpp"
+#include "net/read_file.hpp"
+#include "net/save_file.hpp"
 
 namespace gf {
 
@@ -552,12 +552,9 @@ void App::openBible() {
 }
 
 #ifdef GODFIELD_LOG
-/** For whoever connects to port 17492, and from the app that plays by itself also to the SD card. */
+/** For whoever connects to port 17492. */
 void App::log(const std::string& text) {
     logServer_.add(text);
-#ifdef GODFIELD_MONKEY
-    std::ofstream(GODFIELD_DATA "monkey.log", std::ios::app) << text << "\n";
-#endif
 }
 
 /** How the app is doing, every 5 seconds and when the page changes. */
@@ -572,6 +569,7 @@ void App::report(float dtMs) {
     sinceProgress += dtMs;
     if (!battle_ || wasOver || lastGameUpdateCount_ != lastCount) sinceProgress = 0;
     lastCount = lastGameUpdateCount_;
+    if (const int saveMs = longestSaveMs.exchange(0)) log("save: " + std::to_string(saveMs) + " ms");
     ++frames;
     // The time that dtMs leaves out when a frame takes very long
     static u64 lastTime = osGetTime();
