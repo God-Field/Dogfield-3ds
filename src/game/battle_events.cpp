@@ -1189,7 +1189,7 @@ void BattleSession::playEvent(const BattleEvent& event) {
         }
         effect.round = raw.contains("round") && raw["round"].is_number_integer() ? raw["round"].get<int>() : 1;
         effect.isAlone = raw.contains("isSwitched") && raw["isSwitched"] == true;
-        show(effect, MESSAGE, ""); // the start of the battle, just before, has had the sound
+        show(effect, MESSAGE, "start-game");
 
     // The end of prophets and battles
     } else if (action == "die") {

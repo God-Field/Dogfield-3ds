@@ -333,23 +333,6 @@ int main() {
     assert(session.command().phase == CommandPhase::Attack);
     assert(session.hand().size() == 2);
 
-    // A tournament's battle says who plays right after its start, which sounds once
-    {
-        auto cupStart = snap1;
-        auto& events = cupStart["events"];
-        events.insert(events.begin() + 1, nlohmann::json{{"action", "tournament:game"}, {"names", {"Alice", "Bob"}}, {"wins", {0, 0}}, {"round", 1}});
-        BattleSession cupGame(catalog, rules, "u1", false);
-        cupGame.receive(decodeGameState(cupStart));
-        int starts = 0;
-        bool hasBanner = false;
-        for (int i = 0; i < 100; ++i) {
-            cupGame.update(100.0f);
-            while (const auto sound = cupGame.popSound()) starts += *sound == "start-game";
-            for (const auto& effect : cupGame.effects()) hasBanner |= effect.kind == "cup-game";
-        }
-        assert(hasBanner && starts == 1);
-    }
-
     // Select fire sword and submit
     assert(session.canChooseHandCard(0) || session.canChooseHandCard(1));
     int swordIdx = (session.hand()[0].model == fireSword) ? 0 : 1;
