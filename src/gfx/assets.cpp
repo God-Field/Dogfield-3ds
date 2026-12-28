@@ -1,6 +1,7 @@
 #include "assets.hpp"
 #include "json.hpp"
 #include "net/read_file.hpp"
+#include <zlib.h>
 
 namespace gf {
 
@@ -14,11 +15,32 @@ static FontFace makeFace(C2D_Font font, float em) {
     return face;
 }
 
+// The fonts are mostly empty, so they are packed with gzip, which ends with the unpacked size.
+static std::string unpack(const std::string& packed) {
+    constexpr size_t kLargest = 4 * 1024 * 1024;
+    if (packed.size() < 18) return {};
+    size_t size = 0;
+    for (size_t i = 1; i <= 4; ++i) size = size << 8 | static_cast<u8>(packed[packed.size() - i]);
+    if (size == 0 || size > kLargest) return {};
+
+    std::string data(size, '\0');
+    z_stream stream{};
+    if (inflateInit2(&stream, 16 + MAX_WBITS) != Z_OK) return {};
+    stream.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(packed.data()));
+    stream.avail_in = packed.size();
+    stream.next_out = reinterpret_cast<Bytef*>(data.data());
+    stream.avail_out = data.size();
+    const int result = inflate(&stream, Z_FINISH);
+    const bool whole = result == Z_STREAM_END && stream.total_out == size;
+    inflateEnd(&stream);
+    return whole ? data : std::string();
+}
+
 void Assets::loadFaces(FontFace (&faces)[2][2], const std::string& prefix) {
     for (int bold = 0; bold < 2; ++bold) {
         for (int large = 0; large < 2; ++large) {
-            const std::string path = "romfs:/gfx/" + prefix + (bold ? "bold-" : "regular-") + (large ? "24" : "12") + ".bcfnt";
-            const std::string data = readFile(path);
+            const std::string path = "romfs:/gfx/" + prefix + (bold ? "bold-" : "regular-") + (large ? "24" : "12") + ".bcfnt.gz";
+            const std::string data = unpack(readFile(path));
             if (data.empty()) continue;
             if (C2D_Font font = C2D_FontLoadFromMem(data.data(), data.size())) faces[bold][large] = makeFace(font, large ? 24.0f : 12.0f);
         }

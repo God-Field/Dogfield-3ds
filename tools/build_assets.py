@@ -4,6 +4,7 @@ Converts upstream Dogfield public/ assets into 3DS romfs/ and CIA meta/ assets.
 Must be run inside the devkitARM container (needs PIL, fontTools, Noto Sans CJK, rsvg-convert, ffmpeg, tex3ds, mkbcfnt).
 """
 
+import gzip
 import json
 import re
 import shutil
@@ -162,8 +163,10 @@ def whiten(image: Image.Image) -> Image.Image:
 
 def convert_font(ttf: Path, whitelist: Path, name: str):
     for pixels in FONT_PIXELS:
-        run(["mkbcfnt", "-s", f"{pixels * 72 / 96:g}", "-w", str(whitelist),
-             "-o", str(ROMFS / "gfx" / f"{name}-{pixels}.bcfnt"), str(ttf)])
+        font = whitelist.with_name(f"{name}-{pixels}.bcfnt")
+        run(["mkbcfnt", "-s", f"{pixels * 72 / 96:g}", "-w", str(whitelist), "-o", str(font), str(ttf)])
+        # They are mostly empty: a tenth of the size.
+        (ROMFS / "gfx" / f"{font.name}.gz").write_bytes(gzip.compress(font.read_bytes(), 9, mtime=0))
 
 
 def build_asian_font(tmp: Path, language: str, weight: str) -> str:
