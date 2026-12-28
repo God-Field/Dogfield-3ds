@@ -17,6 +17,11 @@ void Painter::rect(float x, float y, float w, float h, uint32_t color) const {
     C2D_DrawRectSolid(std::round(x) + shift(), std::round(y), 0.5f, std::round(w), std::round(h), fade(color));
 }
 
+void Painter::triangle(float x1, float y1, float x2, float y2, float x3, float y3, uint32_t color) const {
+    const uint32_t faded = fade(color);
+    C2D_DrawTriangle(x1 + shift(), y1, faded, x2 + shift(), y2, faded, x3 + shift(), y3, faded, 0.5f);
+}
+
 void Painter::round(float x, float y, float w, float h, float radius, uint32_t color, int corners) const {
     x = std::round(x) + shift();
     y = std::round(y);

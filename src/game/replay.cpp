@@ -17,10 +17,12 @@ void Replay::seek(int position) {
     battle_->watchAs(viewer_);
     played_.reset();
     waitMs_ = BETWEEN_MS;
+    lastCount_ = 0;
     if (position_ < 0) return;
     // Without its events there is nothing to play.
     GameState state = recording_->update(position_);
     state.events.clear();
+    lastCount_ = state.updateCount;
     battle_->receive(state);
     if (position_ == end()) isPlaying_ = false;
 }
@@ -58,6 +60,10 @@ void Replay::update(float dtMs) {
     waitMs_ -= ms;
     if (waitMs_ > 0 || position_ >= end()) return;
     GameState next = recording_->update(++position_);
+    const int before = lastCount_;
+    lastCount_ = next.updateCount;
+    // After a gap the events do not lead there.
+    if (position_ > 0 && next.updateCount != before + 1) return seek(position_);
     battle_->receive(next);
     // Whatever has no events is there at once.
     played_ = std::move(next);

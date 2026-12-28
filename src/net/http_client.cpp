@@ -1,5 +1,8 @@
 #include "http_client.hpp"
 #include <atomic>
+#include <cmath>
+#include <cstdlib>
+#include <3ds.h>
 #include <mutex>
 #include <sys/select.h>
 #include <curl/curl.h>
@@ -71,9 +74,41 @@ std::string HttpClient::urlEncode(const std::string& value) {
     return out;
 }
 
+/** The clock of the console shows the local time, so only the difference to the one of the server tells anything. */
+static int64_t consoleTimeMs() {
+    return static_cast<int64_t>(osGetTime()) - 2208988800000LL; // which counts from 1900
+}
+static std::atomic<int64_t> serverAheadMs{0};
+static std::atomic<bool> isServerTimeKnown{false};
+
+int64_t HttpClient::serverTimeMs() {
+    return isServerTimeKnown ? consoleTimeMs() + serverAheadMs : 0;
+}
+
+long HttpClient::zoneSeconds() {
+    // Zones are quarters of hours apart.
+    return isServerTimeKnown ? std::lround(-serverAheadMs / 900000.0) * 900 : 0;
+}
+
+static size_t readHeader(char* text, size_t size, size_t count, void*) {
+    const std::string line(text, size * count);
+    if (line.size() < 6 || (line[0] != 'D' && line[0] != 'd') || line.compare(1, 4, "ate:") != 0) return line.size();
+    const time_t date = curl_getdate(line.c_str() + 5, nullptr);
+    if (date <= 0) return line.size();
+    // It has whole seconds. The estimate stays unless it is wrong, so that countdowns do not jump.
+    const int64_t ahead = static_cast<int64_t>(date) * 1000 + 500 - consoleTimeMs(), known = serverAheadMs;
+    if (!isServerTimeKnown || std::llabs(ahead - known) > 1500) serverAheadMs = ahead;
+    isServerTimeKnown = true;
+    return line.size();
+}
+
+/** More than this would not leave enough memory for the game. */
+static constexpr size_t MOST_BYTES = 12 * 1024 * 1024;
+
 static size_t writeToString(void* ptr, size_t size, size_t nmemb, void* userdata) {
     auto* str = static_cast<std::string*>(userdata);
     size_t bytes = size * nmemb;
+    if (str->size() + bytes > MOST_BYTES) return 0;
     str->append(static_cast<const char*>(ptr), bytes);
     return bytes;
 }
@@ -136,6 +171,7 @@ HttpResponse HttpClient::request(
 
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeToString);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &resp.body);
+    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, readHeader);
 
     CURLcode res = curl_easy_perform(curl);
     long connects = 1;

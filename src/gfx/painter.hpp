@@ -29,6 +29,7 @@ public:
     void setAlpha(float alpha) { alpha_ = alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha; }
 
     void rect(float x, float y, float w, float h, uint32_t color) const;
+    void triangle(float x1, float y1, float x2, float y2, float x3, float y3, uint32_t color) const;
     /** Corners: 1 top left, 2 top right, 4 bottom left, 8 bottom right. */
     void round(float x, float y, float w, float h, float radius, uint32_t color, int corners = 15) const;
     void framed(float x, float y, float w, float h, float radius, uint32_t fill, uint32_t border, float width = 1.0f, int corners = 15) const;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <utility>
@@ -25,6 +26,11 @@ public:
 #ifdef GODFIELD_LOG
     static thread_local std::string lastTiming; // of the last request of this thread
 #endif
+
+    /** What the clock of the server showed for this moment, in milliseconds since 1970, or 0 before its first answer. */
+    static int64_t serverTimeMs();
+    /** How far east of the server's UTC the clock of the console is, as far as it is known. */
+    static long zoneSeconds();
 
     static std::string urlEncode(const std::string& value);
 

@@ -13,6 +13,7 @@
 #include "game/catalog.hpp"
 #include "game/i18n.hpp"
 #include "game/mods.hpp"
+#include "game/replay.hpp"
 #include "game/types.hpp"
 #include "gfx/assets.hpp"
 #include "gfx/painter.hpp"
@@ -30,13 +31,16 @@ enum class Page {
     Duel,
     Room,
     Settings,
-    Rooms // of a mode where everybody can join
+    Rooms, // of a mode where everybody can join
+    Replays, // the list of finished battles
+    Replay
 };
 
 enum class BattleTab {
     Hand,
     Roster,
-    Chat
+    Chat,
+    Bracket // of the tournament that the battle is part of
 };
 
 /** Something that opens over the bottom screen. */
@@ -46,7 +50,8 @@ enum class Sheet {
     Tiebreak,
     Language,
     Abandon,
-    DeleteAccount
+    DeleteAccount,
+    Viewer // whose hand a replay shows
 };
 
 /** A chat message that rises over the top screen. */
@@ -171,7 +176,7 @@ private:
     bool roomWasMember_ = false;
     float keepAliveTimerMs_ = 0.0f;
     RoomState roomState_;
-    std::unique_ptr<BattleSession> battle_;
+    std::shared_ptr<BattleSession> battle_; // on the Replay page it is the one of the replay
     int lastGameUpdateCount_ = 0;
     int selectedHandCursor_ = 0;
     int selectedTargetCursor_ = 0;
@@ -208,6 +213,31 @@ private:
     bool chatHidden_ = false;
     int chatTeamKey_ = 0;
 
+    /** The tournament, whose games have rooms of their own. It stays while the player goes from one to the other. */
+    struct CupState {
+        std::string hub;                           // the room where people signed up
+        std::optional<Cup> cup;
+        std::unordered_set<std::string> opened;    // rooms of own games, which open by themselves only once
+        float overMs = 0;                          // since the end of the game on screen
+    };
+    CupState cup_;
+
+    // The list of replays
+    std::vector<ReplaySummary> replays_;
+    enum class ListStatus { Loading, Ready, Failed } replaysStatus_ = ListStatus::Loading;
+    bool hasMoreReplays_ = false, areReplaysMine_ = false;
+    uint32_t replaysTag_ = 0;
+    int chosenReplay_ = 0;
+    float replayScroll_ = 0, replayListMoved_ = 0;
+    bool isReplayListHeld_ = false;
+
+    // The replay on screen
+    std::unique_ptr<Replay> replay_;
+    std::string loadingReplay_;   // the one on its way
+    int replaySeat_ = 0;          // the number of the player that this account was in it
+    std::string replayRoomId_;    // where it was opened after a battle, or empty when it is from the list
+    bool isSliderHeld_ = false;
+
     // Helpers
     void loadLanguage(const std::string& langKey);
     void setStatus(const std::string& msg, float durationMs = 3000.0f);
@@ -239,8 +269,49 @@ private:
     int chosenRoom() const;
     void chooseRoom(int index);
     void enterOpenRoom(int index);
-    void openRoom(const std::string& mode, const std::string& roomId);
+    void openRoom(const std::string& mode, const std::string& roomId, bool isSameCup = false);
     void leaveRoom();
+    /** Asks first when others count on the player. */
+    void leaveLobby();
+    void rememberRoom(bool isIn, const std::string& roomId);
+
+    // Tournaments (screen_cup.cpp)
+    bool isCupGame() const { return page_ == Page::Room && !cup_.hub.empty() && roomId_ != cup_.hub; }
+    bool isCupContestant() const { return cup_.cup && cup_.cup->isContestant(net_.userId()); }
+    void setCup(std::optional<Cup> cup);
+    /** From the room where people signed up to a game or back. The chat goes on. */
+    void openCupRoom(const std::string& roomId);
+    void updateCup(float dtMs);
+    void readyForCup();
+    void updateCupHub();
+    struct CupNote { std::string title, words, other; };
+    /** What comes next, for the player or for everybody. */
+    std::optional<CupNote> cupNote(bool isOnlyOwn) const;
+    void drawCupNote(float x, float y, float w, float h, const CupNote& note);
+    void drawBracket(float x, float y, float w, float h);
+    void renderTopCup();
+    void renderBottomCup();
+    void drawCupActions(float x, float y, float w, float h);
+    std::string roundName(int matches) const;
+
+    // Replays (screen_replays.cpp)
+    bool hasReplays() const;
+    void enterReplays();
+    void loadReplayList(bool isMore);
+    void readReplayList(const NetEvent& ev);
+    void chooseReplay(int index);
+    void loadReplay(const std::string& id, int seat, const std::string& roomId);
+    void openReplay(std::shared_ptr<const Recording> recording);
+    void closeReplay();
+    void updateReplays();
+    void advanceReplay(float dtMs);
+    void updateReplay();
+    void renderTopReplays();
+    void renderBottomReplays();
+    void renderBottomReplay();
+    void drawReplayControls();
+    bool drawReplaysButton(float x, float y, float w);
+    void drawClock(float x, float y, float size, uint32_t ink, uint32_t ground);
     void startTraining();
     void keepAlive(float dtMs);
     void reloadRoom();

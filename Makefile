@@ -63,6 +63,8 @@ SRCS := \
 	src/ui/screen_settings.cpp \
 	src/ui/screen_lobby.cpp \
 	src/ui/screen_rooms.cpp \
+	src/ui/screen_cup.cpp \
+	src/ui/screen_replays.cpp \
 	src/ui/screen_battle_top.cpp \
 	src/ui/screen_battle_bottom.cpp
 

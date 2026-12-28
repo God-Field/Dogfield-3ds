@@ -9,6 +9,7 @@
 #include "backend.hpp"
 #include "config.hpp"
 #include "game/mods.hpp"
+#include "game/recording.hpp"
 
 namespace gf {
 
@@ -19,7 +20,8 @@ enum class NetEventType {
     DocResult,
     WatchSnapshot,
     WatchReconnected,
-    ModList
+    ModList,
+    ReplayLoaded
 };
 
 struct NetEvent {
@@ -32,6 +34,7 @@ struct NetEvent {
     std::string error;
     nlohmann::json data;
     std::shared_ptr<const ServerMods> mods;
+    std::shared_ptr<const Recording> recording; // or else `error` is a key of the texts of the mod
 #ifdef GODFIELD_LOG
     std::string timing;
 #endif
@@ -55,12 +58,15 @@ public:
     uint32_t callFunctionAsync(const std::string& action, const nlohmann::json& payload, uint32_t tag = 0);
     uint32_t readDocAsync(const std::string& path, uint32_t tag = 0);
 
-    // Managed watch slots: 0 = room/user_count, 1 = chat_all, 2 = chat_team
+    // Managed watch slots: 0 = room/user_count, 1 = chat_all, 2 = chat_team, 3 = the sign-up room of a tournament
     void startWatch(int slot, const std::string& path);
     void stopWatch(int slot);
     void stopAllWatches();
     /** Asks for the mods of the server, beside everything else because the list can be long. It tries until there is an answer. */
     void loadMods();
+    /** Fetches a replay in the same way. Another one takes its place. */
+    void loadReplay(const std::string& id);
+    void stopReplay() { stopWatch(REPLAY); }
     /** Connects again, for example after the console slept: the old connections are dead then. */
     void restartWatches();
 
@@ -97,8 +103,8 @@ private:
     std::deque<ActionTask> taskQueue_;
     std::deque<NetEvent> eventQueue_;
     Thread actionThread_ = nullptr;
-    static constexpr int WATCHES = 3, MOD_LIST = WATCHES; // the last slot is for the list of mods
-    std::unique_ptr<Watch> watches_[WATCHES + 1];
+    static constexpr int WATCHES = 4, MOD_LIST = WATCHES, REPLAY = WATCHES + 1; // the last slots load one thing each
+    std::unique_ptr<Watch> watches_[REPLAY + 1];
     std::vector<std::unique_ptr<Watch>> stoppedWatches_; // their threads end by themselves
 
     void pushEvent(NetEvent ev);
@@ -107,6 +113,7 @@ private:
     static void actionThreadEntry(void* arg);
     static void watchThreadEntry(void* arg);
     static void modsThreadEntry(void* arg);
+    static void replayThreadEntry(void* arg);
     void startThread(int slot, const std::string& path, ThreadFunc entry);
 };
 

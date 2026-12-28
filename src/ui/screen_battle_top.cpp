@@ -156,6 +156,10 @@ void App::renderTopBattle() {
     for (const auto& effect : battle_->effects()) drawEffect(effect);
     paint_.setAlpha(1.0f);
     drawBanners();
+    if (battle_->isOver() && isCupGame()) if (const auto note = cupNote(true)) {
+        paint_.setDepth(0.7f);
+        drawCupNote(52, 182, 200, 54, *note);
+    }
     gfx_.setShake(0, 0);
     paint_.setDepth(0.0f);
 }
@@ -333,6 +337,17 @@ void App::drawEffect(const PlayingEffect& effect) {
         const uint32_t ink = isHit ? RED_DARK : isDark ? rgb(0xffeeff) : TEXT, ground = isHit ? rgb(0xffcccc) : isDark ? rgb(0xaa55cc) : YELLOW_WHISPER;
         paint_.framed(HALF + 13, y, w, 48, radius, ground, isDark ? ground : ink, 2);
         paint_.text(word(effect.text), HALF + 21, y, w - 16, 48, {32, ink, true, Align::Center});
+    } else if (effect.kind == "cup-game") {
+        // Between whom, and how often each of them has won
+        const float seen = std::min({1.0f, ms / 150, std::max(0.0f, (2000 - ms) / 200)});
+        paint_.setAlpha(seen);
+        paint_.framed(10, 70, 284, effect.isAlone ? 108 : 86, 12, CREAM_YELLOW, ORANGE_DARK, 3);
+        paint_.text(roundName(1 << std::clamp(effect.round - 1, 0, 10)), 20, 75, 264, 28, {22, ORANGE_DARK, true, Align::Center});
+        paint_.text(effect.names[0], 20, 104, 92, 44, {22, TEXT, true, Align::Center});
+        paint_.text(std::to_string(effect.amount) + " : " + std::to_string(effect.amount2), 114, 104, 76, 44, {32, HOT_PINK, true, Align::Center});
+        paint_.text(effect.names[1], 192, 104, 92, 44, {22, TEXT, true, Align::Center});
+        if (effect.isAlone) paint_.text(i18n_.text("mod:tournament", "switched"), 20, 148, 264, 24, {16, BRAND, true, Align::Center});
+        paint_.setAlpha(1);
     } else if (effect.kind == "word") {
         uint32_t ground = rgb(0x008888), ink = rgb(0xddeeee), line = ground;
         const std::string& name = effect.text;
@@ -475,7 +490,11 @@ void App::drawEffect(const PlayingEffect& effect) {
 void App::drawBanners() {
     const auto& board = battle_->board();
     paint_.setDepth(0.7f);
-    if (board.banner == "opening") {
+    const auto& effects = battle_->effects();
+    const bool isCovered = std::any_of(effects.begin(), effects.end(), [](const PlayingEffect& effect) { return effect.kind == "cup-game"; });
+    if (isCovered) {
+        // The game of a tournament has its own words then.
+    } else if (board.banner == "opening") {
         paint_.round(10, 74, 284, 92, 12, BRAND);
         paint_.paragraph(i18n_.game("opening"), 18, 78, 268, 84, {27, MINT, true, Align::Center}, 1.4f, true);
     } else if (board.banner == "apocalypse") {

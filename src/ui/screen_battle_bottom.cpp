@@ -32,6 +32,7 @@ static HandGrid gridFor(int count) {
 void App::leaveBattle() {
     audio_.play("click");
     if (battle_->canAbandon()) sheet_ = Sheet::Abandon;
+    else if (isCupGame()) openCupRoom(cup_.hub);
     else leaveRoom();
 }
 
@@ -54,7 +55,7 @@ void App::answerOffer(bool isBuying) {
 
 bool App::canPlayAgain() const {
     const bool isOwner = !roomState_.users.empty() && roomState_.users[0].userId == net_.userId();
-    return battle_->isOver() && roomMode_ != "duel" && (!roomIsPrivate_ || isOwner);
+    return battle_->isOver() && !isCupGame() && page_ == Page::Room && roomMode_ != "duel" && (!roomIsPrivate_ || isOwner);
 }
 
 void App::playAgain() {
@@ -109,10 +110,7 @@ void App::updateBattle(float) {
         return;
     }
 
-    if (input_.pressed(KEY_B) && !battle_->self()) {
-        audio_.play("click");
-        return leaveRoom();
-    }
+    if (input_.pressed(KEY_B) && (!battle_->self() || (battle_->isOver() && isCupGame()))) return leaveBattle();
 
     const int count = static_cast<int>(battle_->hand().size()) + (battle_->tradeCard() ? 1 : 0);
     if (count > 0) {
@@ -127,7 +125,8 @@ void App::updateBattle(float) {
         if (input_.pressed(KEY_A)) toggleCard(cursor);
     }
     if (input_.pressed(KEY_X)) {
-        if (canPlayAgain()) playAgain();
+        if (battle_->isOver() && isCupGame()) readyForCup();
+        else if (canPlayAgain()) playAgain();
         else if (battle_->command().phase == CommandPhase::Purchase) answerOffer(true);
         else submitCommand();
     }
@@ -145,8 +144,12 @@ void App::renderBottomBattle() {
         drawActions();
     } else if (battleTab_ == BattleTab::Roster) {
         drawWideRoster();
-    } else {
+    } else if (battleTab_ == BattleTab::Chat) {
         drawChat();
+    } else if (cup_.cup) {
+        const auto note = cupNote(false);
+        if (note) drawCupNote(60, 25, 200, 34, *note);
+        drawBracket(4, note ? 60 : 26, 312, note ? 178 : 212);
     }
     drawBattleBar();
 }
@@ -163,6 +166,8 @@ void App::drawBattleBar() {
     };
     toggle(BattleTab::Roster, 60, "users");
     if (roomIsPrivate_) toggle(BattleTab::Chat, 110, "chat-all");
+    if (isCupGame() && cup_.cup) toggle(BattleTab::Bracket, 160, "ranking");
+    else if (battleTab_ == BattleTab::Bracket) battleTab_ = BattleTab::Hand;
     if (drawBarButton(236, 2, 80, "reference", i18n_.reference("reference"))) openBible();
 }
 
@@ -257,7 +262,7 @@ void App::drawHandCard(const HandCard& card, bool isTrade, float x, float y, flo
 
 int App::slotAt(float x, float y) const {
     const int count = static_cast<int>(battle_->hand().size());
-    if (battle_->tradeCard() && x >= DISCARD_LEFT && x <= DISCARD_LEFT + DISCARD_SIZE && y >= ACTIONS_TOP && y <= ACTIONS_TOP + DISCARD_SIZE) return count;
+    if (battle_->tradeCard() && page_ != Page::Replay && x >= DISCARD_LEFT && x <= DISCARD_LEFT + DISCARD_SIZE && y >= ACTIONS_TOP && y <= ACTIONS_TOP + DISCARD_SIZE) return count;
     const HandGrid grid = gridFor(count);
     for (int i = 0; i < count; ++i) {
         const float left = grid.left + (i % grid.columns) * grid.stepX, top = grid.top + (i / grid.columns) * grid.stepY;
@@ -315,8 +320,9 @@ void App::drawHand() {
         const HandCard& card = isTrade ? *trade : hand[i];
         const auto phase = battle_->command().phase;
         const bool isChoosing = battle_->isOwnTurn() && (phase == CommandPhase::Attack || phase == CommandPhase::Defense);
-        const bool isDisabled = isChoosing && !battle_->canChooseHandCard(isTrade ? -1 : i), isFocused = i == selectedHandCursor_;
-        if (isTrade && exchangeOpen_) continue; // the way back lies there
+        const bool isDisabled = isChoosing && !battle_->canChooseHandCard(isTrade ? -1 : i);
+        const bool isFocused = i == selectedHandCursor_ && (page_ != Page::Replay || heldSlot_ >= 0);
+        if (isTrade && (exchangeOpen_ || page_ == Page::Replay)) continue; // something else lies there
         if (isTrade) {
             drawHandCard(card, true, DISCARD_LEFT, ACTIONS_TOP, DISCARD_SIZE, 0, isFocused, isDisabled);
             continue;
@@ -353,7 +359,7 @@ void App::drawHand() {
     } else if (heldSlot_ >= 0) {
         const int slot = heldSlot_;
         heldSlot_ = -1;
-        if (!hasSlid_ && heldSlotMs_ < 450 && slot < count) toggleCard(slot);
+        if (!hasSlid_ && heldSlotMs_ < 450 && slot < count && page_ != Page::Replay) toggleCard(slot);
     }
 }
 
@@ -368,7 +374,21 @@ void App::drawActions() {
         paint_.rect(0, ACTIONS_TOP - 6, 320 * share, 4, battle_->isTurnAlarming() ? RED : BRAND);
     }
 
-    const float left = 4, width = 312;
+    float left = 4, width = 312;
+    if (battle_->isOver() && isCupGame()) return drawCupActions(left, ACTIONS_TOP, width, ACTIONS_HEIGHT);
+    if (battle_->isOver() && hasReplays() && !roomState_.replayId.empty()) {
+        // What just happened, once more
+        const bool isAlone = !canPlayAgain();
+        const float w = isAlone ? width : 104;
+        const std::string label = loadingReplay_.empty() ? i18n_.text("mod:replays", "watchAgain") : std::string(1 + static_cast<int>(timeSec_ * 2) % 3, '.');
+        if (drawPlateButton(left, ACTIONS_TOP, w, ACTIONS_HEIGHT, label, 20, BRAND, MINT)) {
+            audio_.play("click");
+            return loadReplay(roomState_.replayId, battle_->self() ? battle_->self()->id : 0, roomId_);
+        }
+        if (isAlone) return;
+        left += w + 6;
+        width -= w + 6;
+    }
     if (canPlayAgain()) {
         if (drawMainAction(left, ACTIONS_TOP, width, ACTIONS_HEIGHT, i18n_.game("resetGame"), true)) playAgain();
         return;
@@ -512,7 +532,8 @@ void App::drawWideRoster() {
     // One row per prophet, as beside the board of the original. A tap aims.
     const auto& fighters = battle_->fighters();
     if (fighters.empty()) return;
-    const float step = std::min(40.0f, 184.0f / fighters.size()), h = step - 4;
+    const bool isReplay = page_ == Page::Replay; // whose buttons need some of the room
+    const float step = std::min(40.0f, (isReplay ? 164.0f : 184.0f) / fighters.size()), h = step - 4;
     float y = 26;
     for (const auto& fighter : fighters) {
         const TeamLook& team = teamLook(fighter.team);
@@ -523,7 +544,7 @@ void App::drawWideRoster() {
         paint_.icon(team.icon, x + 6, y + (h - 12) / 2, 12, team.line);
         paint_.setAlpha(fighter.dead ? 0.4f : 1.0f);
         paint_.text(fighter.shownName(), x + 22, y, name - 24, h, {size, fighter.dead ? TEXT : nameColor(fighter), true, Align::Center});
-        if (areMiraclesShown_) {
+        if (areMiraclesShown_ && !isReplay) {
             const int count = static_cast<int>(fighter.usedMiracles.size());
             const float art = h - 2, room = w - name - art, gap = count > 1 ? std::min(art, room / (count - 1)) : art;
             for (int i = 0; i < count; ++i) drawItemArt(*fighter.usedMiracles[i], x + name + i * gap, y + 1, art);
@@ -546,6 +567,7 @@ void App::drawWideRoster() {
         }
         y += step;
     }
+    if (isReplay) return;
     paint_.framed(70, 213, 180, 23, 7, areMiraclesShown_ ? YELLOW_PALE : NEUTRAL, SLATE, 2);
     paint_.icon("icons/miracles", 76, 216, 17, SLATE);
     paint_.text(i18n_.game("usedMiracles"), 96, 213, 148, 23, {14, SLATE, false, Align::Center});

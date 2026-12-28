@@ -33,6 +33,7 @@ void NetManager::shutdown() {
     if (!running_.load()) return;
     stopAllWatches();
     stopWatch(MOD_LIST);
+    stopReplay();
     joinStopped(true);
     running_.store(false);
     LightEvent_Signal(&actionEvent_);
@@ -46,6 +47,7 @@ void NetManager::shutdown() {
 void NetManager::rebuildBackend() {
     stopAllWatches();
     stopWatch(MOD_LIST); // of the former server
+    stopReplay();
     LightLock_Lock(&backendLock_);
     if (config_.serverProfile == "official") {
         backend_ = std::make_shared<OfficialBackend>(config_, accounts_);
@@ -132,6 +134,10 @@ void NetManager::loadMods() {
     startThread(MOD_LIST, "mods.json", modsThreadEntry);
 }
 
+void NetManager::loadReplay(const std::string& id) {
+    startThread(REPLAY, id, replayThreadEntry);
+}
+
 void NetManager::startThread(int slot, const std::string& path, ThreadFunc entry) {
     stopWatch(slot);
     if (!backend_) return;
@@ -151,7 +157,7 @@ void NetManager::startThread(int slot, const std::string& path, ThreadFunc entry
 
 /** Waiting for the thread here would freeze the screens for up to a second. */
 void NetManager::stopWatch(int slot) {
-    if (slot < 0 || slot > MOD_LIST) return;
+    if (slot < 0 || slot > REPLAY) return;
     joinStopped(false);
     if (!watches_[slot]) return;
     LightLock_Lock(&queueLock_);
@@ -292,6 +298,33 @@ void NetManager::modsThreadEntry(void* arg) {
         }
         for (int i = 0; i < 50 && !watch->stopFlag.load(); ++i) svcSleepThread(100 * 1000 * 1000LL);
     }
+    watch->isDone.store(true);
+}
+
+void NetManager::replayThreadEntry(void* arg) {
+    auto* watch = static_cast<Watch*>(arg);
+    NetEvent ev;
+    ev.type = NetEventType::ReplayLoaded;
+    ev.watchSlot = watch->index;
+    ev.actionOrPath = watch->path;
+    std::string content;
+    if (!watch->backend->readReplay(watch->path, content, ev.error)) {
+        ev.error = "loadFailed";
+    } else if (!watch->stopFlag.load()) {
+        try {
+            ev.recording = Recording::read(std::move(content), ev.error);
+        } catch (const std::exception&) {
+            ev.error = "damaged";
+        }
+    }
+    ev.ok = ev.recording != nullptr;
+#ifdef GODFIELD_LOG
+    ev.timing = HttpClient::lastTiming;
+#endif
+    NetManager* mgr = watch->owner;
+    LightLock_Lock(&mgr->queueLock_);
+    if (!watch->stopFlag.load()) mgr->eventQueue_.push_back(std::move(ev));
+    LightLock_Unlock(&mgr->queueLock_);
     watch->isDone.store(true);
 }
 

@@ -109,7 +109,9 @@ void App::update(float dtMs) {
     processNetEvents();
     assets_.pictures().update();
 
-    if (battle_) {
+    if (page_ == Page::Replay) {
+        advanceReplay(dtMs);
+    } else if (battle_) {
         try {
             battle_->update(dtMs);
         } catch (const std::exception& error) {
@@ -132,9 +134,10 @@ void App::update(float dtMs) {
     if (page_ == Page::Room) {
         keepAlive(dtMs);
         if (battle_) watchTurn();
+        updateCup(dtMs);
     }
 
-    if (sheet_ != Sheet::None && page_ == Page::Room && sheet_ == Sheet::Abandon && (!battle_ || !battle_->canAbandon())) sheet_ = Sheet::None;
+    if (sheet_ != Sheet::None && page_ == Page::Room && sheet_ == Sheet::Abandon && !(battle_ ? battle_->canAbandon() : isCupContestant())) sheet_ = Sheet::None;
     if (sheet_ != Sheet::None) {
         if (input_.pressed(KEY_B)) {
             audio_.play("click");
@@ -156,6 +159,8 @@ void App::update(float dtMs) {
         case Page::Rooms:    updateRooms(); break;
         case Page::Room:     updateRoom(dtMs); break;
         case Page::Settings: updateSettings(); break;
+        case Page::Replays:  updateReplays(); break;
+        case Page::Replay:   updateReplay(); break;
     }
 }
 
@@ -224,6 +229,9 @@ void App::handleNetEvent(const NetEvent& ev) {
                     net_.loadMods();
                     enterMenu();
                 } else if (!areRoomsKnown_) setStatus("Server error: " + ev.error, 3000.0f);
+            } else if (ev.tag == replaysTag_ && replaysTag_ != 0) {
+                replaysTag_ = 0;
+                readReplayList(ev);
             } else if (ev.tag == duelRecordTag_ && duelRecordTag_ != 0) {
                 duelRecordTag_ = 0;
                 if (ev.ok) {
@@ -263,6 +271,11 @@ void App::handleNetEvent(const NetEvent& ev) {
             }
         } else if (ev.type == NetEventType::ModList) {
             setMods(ev.mods, true);
+        } else if (ev.type == NetEventType::ReplayLoaded) {
+            if (ev.actionOrPath != loadingReplay_) return;
+            if (ev.recording) return openReplay(ev.recording);
+            loadingReplay_.clear();
+            setStatus(i18n_.text("mod:replays", ev.error), 3500.0f);
         } else if (ev.type == NetEventType::WatchSnapshot) {
             if (ev.watchSlot == 0) {
                 if (page_ == Page::Menu) {
@@ -270,7 +283,13 @@ void App::handleNetEvent(const NetEvent& ev) {
                     if (ev.data.is_object()) for (const auto& [mode, count] : ev.data.items()) if (count.is_number_integer()) userCounts_[mode] = count.get<int>();
                 } else if (page_ == Page::Room) {
                     handleRoomSnapshot(ev.data);
+                } else if (page_ == Page::Replay && !replayRoomId_.empty()) {
+                    // The next battle begins there.
+                    const RoomState room = decodeLobbyState(ev.data.is_object() ? ev.data : nlohmann::json::object());
+                    if (!room.game || !room.game->isOver) closeReplay();
                 }
+            } else if (ev.watchSlot == 3 && page_ == Page::Room) {
+                setCup(decodeLobbyState(ev.data.is_object() ? ev.data : nlohmann::json::object()).cup);
             } else if ((ev.watchSlot == 1 || ev.watchSlot == 2) && page_ == Page::Room) {
                 handleChatSnapshot(ev.watchSlot, ev.data);
             }
@@ -282,6 +301,9 @@ void App::enterMenu() {
     net_.stopAllWatches();
     page_ = Page::Menu;
     isMenuHeld_ = false;
+    cup_ = CupState{};
+    loadingReplay_.clear();
+    net_.stopReplay();
     net_.startWatch(0, "status/user_count");
 }
 
@@ -301,6 +323,7 @@ void App::enterSetup(const RoomSetup& setup) {
 void App::applySetup() {
     // They point at cards.
     battle_.reset();
+    replay_.reset();
     previewItem_ = nullptr;
     i18n_.setModsOn(setup_.mods);
     catalog_.apply(setup_, i18n_.cardNames());
@@ -318,6 +341,7 @@ void App::setMods(std::shared_ptr<const ServerMods> mods, bool isAnswer) {
     mods_ = std::move(mods);
     areModsKnown_ = isAnswer;
     battle_.reset();
+    replay_.reset();
     setAddedContent(mods_->content);
     i18n_.setMods(mods_->locales, mods_->ids);
     catalog_.addCards(mods_->cards);
@@ -361,8 +385,12 @@ void App::enterDuel() {
     duelRankTag_ = net_.readDocAsync("rankings/duel");
 }
 
-void App::openRoom(const std::string& mode, const std::string& roomId) {
+void App::openRoom(const std::string& mode, const std::string& roomId, bool isSameCup) {
     net_.stopAllWatches();
+    net_.stopReplay();
+    loadingReplay_.clear();
+    if (!isSameCup) cup_ = CupState{};
+    cup_.overMs = 0;
     page_ = Page::Room;
     roomMode_ = mode;
     roomId_ = roomId;
@@ -373,15 +401,18 @@ void App::openRoom(const std::string& mode, const std::string& roomId) {
     roomTags_.clear();
     isStarting_ = false;
     needsReload_ = false;
-    for (auto& chat : lastChats_) chat = nullptr;
+    if (!isSameCup) for (auto& chat : lastChats_) chat = nullptr;
     keepAliveTimerMs_ = 0.0f;
     roomState_ = RoomState{};
     battle_.reset();
     hasAskedForMods_ = false;
     enterSetup(mods_->setupOf(mode));
     lastGameUpdateCount_ = 0;
-    chatLog_.clear();
-    floatingMessages_.clear();
+    if (!isSameCup) {
+        chatLog_.clear();
+        floatingMessages_.clear();
+        chatHidden_ = false;
+    }
     giftOpenings_.clear();
     handMotions_.clear();
     rosterForward_.clear();
@@ -390,7 +421,6 @@ void App::openRoom(const std::string& mode, const std::string& roomId) {
     areMiraclesShown_ = false;
     sheet_ = Sheet::None;
     chatToTeam_ = false;
-    chatHidden_ = false;
     chatTeamKey_ = 0;
     battleTab_ = BattleTab::Hand;
     exchangeOpen_ = false;
@@ -413,6 +443,26 @@ void App::leaveRoom() {
     sheet_ = Sheet::None;
     net_.stopAllWatches();
     exitRoom();
+}
+
+void App::leaveLobby() {
+    if (isCupContestant()) sheet_ = Sheet::Abandon;
+    else leaveRoom();
+}
+
+/** The menu has a button back to it. */
+void App::rememberRoom(bool isIn, const std::string& roomId) {
+    if (isIn) {
+        if (config_.lastRoomId == roomId && config_.lastMode == roomMode_ && config_.canReturn()) return;
+        config_.lastMode = roomMode_;
+        config_.lastRoomId = roomId;
+        config_.lastServer = config_.activeServerKey();
+    } else {
+        if (config_.lastRoomId.empty()) return;
+        config_.lastMode.clear();
+        config_.lastRoomId.clear();
+    }
+    config_.save();
 }
 
 void App::sendRoomAction(const std::string& action, const nlohmann::json& extra) {
@@ -445,6 +495,8 @@ void App::reloadRoom() {
 }
 
 void App::leaveLostRoom(const std::string& reason) {
+    // The room of a game goes when everybody has left it.
+    if (isCupGame()) return openCupRoom(cup_.hub);
     setStatus(reason.empty() ? "This room is gone." : "Server error: " + reason, 3500.0f);
     roomLeaving_ = true; // there is nothing to leave any more
     leaveRoom();
@@ -460,6 +512,7 @@ void App::watchTurn() {
 
 void App::handleRoomSnapshot(const nlohmann::json& doc) {
     if (doc.empty()) {
+        if (isCupGame() && !roomLeaving_) return openCupRoom(cup_.hub);
         if (roomWasMember_ || roomLeaving_) {
             battle_.reset();
             sheet_ = Sheet::None;
@@ -486,6 +539,7 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
 
     bool isDropped = std::find(roomState_.droppedUserIds.begin(), roomState_.droppedUserIds.end(), uid) != roomState_.droppedUserIds.end();
     if (!isMember) {
+        if (roomWasMember_ && !isDropped && isCupGame() && !roomLeaving_) return openCupRoom(cup_.hub);
         if ((roomWasMember_ && !isDropped) || roomLeaving_) {
             battle_.reset();
             net_.stopAllWatches();
@@ -505,6 +559,17 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
     needsReload_ = false;
     // Other news of the room can come before the battle does.
     if (roomState_.game.has_value() != wasInBattle_) isStarting_ = false;
+    if (!roomState_.cupHub.empty()) {
+        // A game of a tournament
+        if (cup_.hub != roomState_.cupHub) {
+            cup_.hub = roomState_.cupHub;
+            net_.startWatch(3, "modes/" + roomMode_ + "/rooms/" + cup_.hub);
+        }
+    } else if (roomState_.cup || cup_.hub == roomId_) {
+        cup_.hub = roomId_;
+        isStarting_ = false;
+        setCup(roomState_.cup);
+    }
 
     // Without the mods some cards would be missing. The room comes again after them.
     if (roomState_.game && !areModsKnown_) return;
@@ -517,25 +582,15 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
             exchangeOpen_ = false;
         }
         if (!battle_) {
-            battle_ = std::make_unique<BattleSession>(catalog_, roomRules(), uid, roomMode_ == "duel", roomMode_ != "training");
+            battle_ = std::make_shared<BattleSession>(catalog_, roomRules(), uid, roomMode_ == "duel", roomMode_ != "training");
             lastGameUpdateCount_ = 0;
         }
         if (gs.updateCount != lastGameUpdateCount_) {
             lastGameUpdateCount_ = gs.updateCount;
             battle_->receive(gs);
         }
-        if (battle_->self() && !battle_->isOver()) {
-            if (config_.lastRoomId != roomId_ || config_.lastMode != roomMode_ || !config_.canReturn()) {
-                config_.lastMode = roomMode_;
-                config_.lastRoomId = roomId_;
-                config_.lastServer = config_.activeServerKey();
-                config_.save();
-            }
-        } else if (!config_.lastRoomId.empty()) {
-            config_.lastMode.clear();
-            config_.lastRoomId.clear();
-            config_.save();
-        }
+        // Between the games of a tournament, its own room is the one to return to.
+        if (!isCupGame()) rememberRoom(battle_->self() && !battle_->isOver(), roomId_);
 
         if (roomIsPrivate_ && battle_->self()) {
             int t = battle_->self()->team;
@@ -562,8 +617,11 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
 void App::handleChatSnapshot(int slot, const nlohmann::json& doc) {
     if (!doc.is_object() || !doc.contains("userId") || !doc.contains("text")) return;
     // A new connection starts with the message that is already here.
-    if (doc == lastChats_[slot]) return;
-    lastChats_[slot] = doc;
+    // The rooms of a tournament share theirs, where the others also know the name.
+    nlohmann::json message = doc;
+    message.erase("name");
+    if (message == lastChats_[slot]) return;
+    lastChats_[slot] = std::move(message);
     std::string uid = doc.value("userId", "");
     std::string txt = doc.value("text", "");
     if (uid.empty() || txt.empty()) return;
@@ -592,7 +650,7 @@ void App::render() {
 
     if (bibleOpen_) prepareBible();
     else if (page_ == Page::Menu) prepareMenuRing();
-    else if (page_ == Page::Room && battle_) prepareBattle();
+    else if ((page_ == Page::Room || page_ == Page::Replay) && battle_) prepareBattle();
 
     // Top screen, once per eye
     for (int eye = 0; eye < 2; ++eye) {
@@ -605,8 +663,10 @@ void App::render() {
                 case Page::Menu:     renderTopMenu(); break;
                 case Page::Duel:     renderTopDuel(); break;
                 case Page::Rooms:    renderTopRooms(); break;
-                case Page::Room:     battle_ ? renderTopBattle() : renderTopRoomLobby(); break;
+                case Page::Room:     battle_ ? renderTopBattle() : cup_.cup ? renderTopCup() : renderTopRoomLobby(); break;
                 case Page::Settings: renderTopSettings(); break;
+                case Page::Replays:  renderTopReplays(); break;
+                case Page::Replay:   if (battle_) renderTopBattle(); break;
             }
         }
         if (page_ == Page::Room && !chatHidden_) drawFloatingMessages();
@@ -627,8 +687,10 @@ void App::render() {
             case Page::Menu:     renderBottomMenu(); break;
             case Page::Duel:     renderBottomDuel(); break;
             case Page::Rooms:    renderBottomRooms(); break;
-            case Page::Room:     battle_ ? renderBottomBattle() : renderBottomRoomLobby(); break;
+            case Page::Room:     battle_ ? renderBottomBattle() : cup_.cup ? renderBottomCup() : renderBottomRoomLobby(); break;
             case Page::Settings: renderBottomSettings(); break;
+            case Page::Replays:  renderBottomReplays(); break;
+            case Page::Replay:   if (battle_) renderBottomReplay(); break;
         }
     }
     areTapsBlocked_ = false;

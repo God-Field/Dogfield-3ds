@@ -39,6 +39,7 @@ private:
     std::shared_ptr<const Recording> recording_;
     std::shared_ptr<BattleSession> battle_;
     std::optional<GameState> played_; // what the battle has to come to
+    int lastCount_ = 0; // of the update on screen
     int position_ = -1, speed_ = 1, viewer_ = 0;
     bool isPlaying_ = true;
     float waitMs_ = 0;

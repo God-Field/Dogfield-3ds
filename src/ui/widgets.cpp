@@ -27,7 +27,7 @@ bool App::press(float x, float y, float w, float h, float radius) {
 /** Tells the screens apart, each of which starts with a focus of its own. */
 int App::screenId() const {
     if (sheet_ != Sheet::None) return 1000 + static_cast<int>(sheet_);
-    const int room = page_ != Page::Room ? 0 : !battle_ ? 1 : 2 + static_cast<int>(battleTab_) * 2 + (exchangeOpen_ ? 1 : 0);
+    const int room = page_ != Page::Room ? 0 : !battle_ ? (cup_.cup ? 19 : 1) : 2 + static_cast<int>(battleTab_) * 2 + (exchangeOpen_ ? 1 : 0);
     return static_cast<int>(page_) * 20 + room;
 }
 
@@ -127,9 +127,11 @@ void App::drawNavigation(bool hasBack) {
         if (bibleOpen_) bibleOpen_ = false;
         else if (page_ == Page::Menu) goHome();
         else if (page_ == Page::Duel || page_ == Page::Rooms) enterMenu();
-        else if (page_ == Page::Room) leaveRoom();
+        else if (page_ == Page::Room) leaveLobby();
+        else if (page_ == Page::Replays) enterMenu();
         else if (page_ == Page::Settings) signedInOnce_ ? enterMenu() : goHome();
     }
+    if (!bibleOpen_ && page_ == Page::Menu && hasReplays() && drawReplaysButton(140, 2, 88)) return enterReplays();
     if (!bibleOpen_ && drawBarButton(236, 2, 80, "reference", i18n_.reference("reference"))) openBible();
 }
 
@@ -164,7 +166,7 @@ void App::drawFooter(bool hasSettings) {
 }
 
 uint32_t App::selectionColor() const {
-    return page_ == Page::Room && battle_ && battle_->isDark() ? GREEN_NEON : HOT_PINK;
+    return (page_ == Page::Room || page_ == Page::Replay) && battle_ && battle_->isDark() ? GREEN_NEON : HOT_PINK;
 }
 
 void App::drawFocus(float x, float y, float w, float h, float radius) {
@@ -225,6 +227,7 @@ void App::drawModeCard(float x, float y, float w, float h, int index, const std:
         ground = BRAND, ink = MINT, band = MINT, bandInk = BRAND;
         // Its colors the other way round, so that they are told apart
         if (key == "open-melee") ground = MINT, ink = BRAND, band = BRAND, bandInk = MINT;
+        if (key == "tournament") ground = CREAM_YELLOW, ink = ORANGE_DARK, band = ORANGE_DARK, bandInk = CREAM_YELLOW;
         paint_.plate(x, y, w, h, radius, ground, ink, 2, 1);
     } else {
         if (base == "duel") ground = ROSE_WHISPER, ink = band = PINK, bandInk = ROSE_WHISPER;
@@ -388,7 +391,7 @@ void App::drawPanel(float x, float y, float w, float h, const PanelLook& look) {
 
 void App::drawAlert() {
     if (statusBanner_.empty()) return;
-    const bool isDark = page_ == Page::Room && battle_ && battle_->isDark();
+    const bool isDark = (page_ == Page::Room || page_ == Page::Replay) && battle_ && battle_->isDark();
     paint_.setDepth(0.9f);
     paint_.round(20, 100, 360, 30, 8, isDark ? INK : RED);
     paint_.text(statusBanner_, 30, 100, 340, 30, {18, isDark ? NEUTRAL : ROSE_WHISPER, true, Align::Center});
@@ -448,6 +451,30 @@ void App::drawSheet(Sheet sheet) {
                     config_.language = languages[i].key;
                     config_.save();
                     loadLanguage(config_.language);
+                    close();
+                }
+            }
+            break;
+        }
+        case Sheet::Viewer: {
+            if (!replay_) return close();
+            const auto& players = replay_->recording().players;
+            const int count = static_cast<int>(players.size()) + 1, columns = count > 6 ? 2 : 1, rows = (count + columns - 1) / columns;
+            const float step = std::min(32.0f, 172.0f / rows);
+            w = columns == 2 ? 280 : 200, h = 38 + rows * step;
+            x = 160 - w / 2, y = 120 - h / 2;
+            paint_.framed(x, y, w, h, 12, BRAND, MINT, 2);
+            paint_.text(i18n_.text("mod:replays", "whoseHand"), x + 10, y + 5, w - 20, 24, {18, MINT, true, Align::Center});
+            for (int i = 0; i < count; ++i) {
+                const float width = (w - 14) / columns - 6, left = x + 10 + (i % columns) * (width + 6), top = y + 33 + (i / columns) * step;
+                const int id = i == 0 ? 0 : players[i - 1].id;
+                const bool isOn = id == replay_->viewer();
+                paint_.framed(left, top, width, step - 4, 7, isOn ? YELLOW_PALE : MINT, isOn ? ORANGE : BRAND, isOn ? 2 : 1);
+                paint_.text(i == 0 ? i18n_.text("mod:replays", "noHand") : players[i - 1].name, left + 8, top, width - 16, step - 4, {16, i == 0 ? SLATE : TEXT, true, Align::Center});
+                if (press(left, top, width, step - 4, 7)) {
+                    audio_.play("click");
+                    replay_->watchAs(id);
+                    battle_ = replay_->battle();
                     close();
                 }
             }

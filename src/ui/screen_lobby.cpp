@@ -14,10 +14,11 @@ void App::updateRoom(float dtMs) {
 
     if (input_.pressed(KEY_B)) {
         audio_.play("click");
-        return leaveRoom();
+        return leaveLobby();
     }
     if (input_.pressed(KEY_Y)) return openBible();
 
+    if (cup_.cup) return updateCupHub();
     if (roomMode_ == "training") {
         const Rules rules = roomRules();
         // Left and right change the number of players, unless the focus is on a bar.
@@ -37,7 +38,7 @@ void App::updateRoom(float dtMs) {
         }
         if (input_.pressed(KEY_X) && isOwner) {
             audio_.play("click");
-            sendRoomAction("start-game");
+            sendRoomAction("start-game", {{"lang", config_.language}});
         }
     }
 }
@@ -84,16 +85,17 @@ void App::renderTopRoomLobby() {
 
     drawTitleBar(i18n_.modeName(roomMode_), fillField(i18n_.privateRoom("userCount"), "count", std::to_string(roomState_.users.size())));
 
-    // Nine places for the prophets who take part. The others wait beside them.
+    // Places for the prophets who take part: nine, or two columns for a tournament. The others wait beside them.
     paint_.setDepth(0.2f);
     auto userOf = [&](const std::string& id) -> const RoomUser* {
         for (const auto& user : roomState_.users) if (user.userId == id) return &user;
         return nullptr;
     };
     const int places = std::max<int>(roomRules().maxPlayers, roomState_.entries.size());
-    const float step = 214.0f / places, h = std::min(20.0f, step - 3);
+    const int columns = places > 10 ? 2 : 1, rows = (places + columns - 1) / columns;
+    const float step = 214.0f / rows, h = std::min(20.0f, step - 3), w = columns == 2 ? 98 : 200;
     for (int i = 0; i < places; ++i) {
-        const float x = 16, y = 26 + i * step, w = 200;
+        const float x = 16 + (i / rows) * 102, y = 26 + (i % rows) * step;
         if (i >= static_cast<int>(roomState_.entries.size())) {
             paint_.round(x, y, w, h, h / 2, rgb(0xffffff, 70));
             continue;
@@ -104,7 +106,7 @@ void App::renderTopRoomLobby() {
         if (!user || user->isAway) paint_.setAlpha(0.4f);
         paint_.framed(x, y, w, h, h / 2, team.ground, team.line, 1);
         paint_.icon(team.icon, x + 6, y + (h - 12) / 2, 12, team.line);
-        paint_.text(user ? user->displayName : "", x + 24, y, w - 48, h, {14, BRAND, true, Align::Center});
+        paint_.text(user ? user->displayName : "", x + 22, y, w - 22 - (columns == 2 ? 6 : 26), h, {14, BRAND, true, Align::Center});
         paint_.setAlpha(1.0f);
     }
 
@@ -195,20 +197,20 @@ void App::renderBottomRoomLobby() {
     };
     heading("solo", 8);
     teamButton(0, 8, 52, 76, 44);
-    heading("teams", 236);
-    for (int team = 1; team <= 4; ++team) teamButton(team, 236, 52 + (team - 1) * 41.0f, 76, 38);
+    if (rules.maxTeams > 0) heading("teams", 236);
+    for (int team = 1; team <= std::min(4, rules.maxTeams); ++team) teamButton(team, 236, 52 + (team - 1) * 41.0f, 76, 38);
 
     if (drawTiebreakButton(108, 28, roomState_.tiebreakGF, isOwner)) {
         audio_.play("click");
         sheet_ = Sheet::Tiebreak;
     }
-    if (drawMainAction(96, 76, 128, 32, i18n_.privateRoom("shuffleTeams"), false, isOwner && entries.size() >= 3)) {
+    if (rules.maxTeams > 0 && drawMainAction(96, 76, 128, 32, i18n_.privateRoom("shuffleTeams"), false, isOwner && entries.size() >= 3)) {
         audio_.play("click");
         sendRoomAction("shuffle-teams");
     }
     if (drawMainAction(96, 118, 128, 46, i18n_.privateRoom("startGame"), true, isOwner && canStart)) {
         audio_.play("click");
-        sendRoomAction("start-game");
+        sendRoomAction("start-game", {{"lang", config_.language}});
     }
     if (drawPlateButton(96, 178, 128, 32, i18n_.privateRoom("chat"), 17, BRAND, MINT)) {
         audio_.play("click");
