@@ -277,7 +277,7 @@ void NetManager::modsThreadEntry(void* arg) {
         ev.type = NetEventType::ModList;
         ev.watchSlot = watch->index;
         ev.actionOrPath = watch->path;
-        nlohmann::json content;
+        std::string content;
         ev.ok = watch->backend->readMods(content, ev.status, ev.error);
         if (ev.ok) {
             ev.mods = std::make_shared<const ServerMods>(ServerMods::read(content));

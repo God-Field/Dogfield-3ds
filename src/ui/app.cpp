@@ -4,8 +4,10 @@
 #ifdef GODFIELD_LOG
 #include <malloc.h>
 #endif
+#include "game/content.hpp"
 #include "game/decode.hpp"
 #include "game/rules_engine.hpp"
+#include "net/dogfield_backend.hpp"
 #include "net/read_file.hpp"
 #include "net/save_file.hpp"
 
@@ -62,6 +64,8 @@ void App::loadLanguage(const std::string& langKey) {
     assets_.setLanguage(langKey);
     i18n_.setLanguageKey(langKey);
     i18n_.loadFromJson(enJson, activeJson);
+    catalog_.addCards(mods_->cards);
+    applySetup();
 }
 
 void App::setStatus(const std::string& msg, float durationMs) {
@@ -103,6 +107,7 @@ void App::update(float dtMs) {
     }
 
     processNetEvents();
+    assets_.pictures().update();
 
     if (battle_) {
         try {
@@ -257,7 +262,7 @@ void App::handleNetEvent(const NetEvent& ev) {
                 }
             }
         } else if (ev.type == NetEventType::ModList) {
-            setMods(ev.mods);
+            setMods(ev.mods, true);
         } else if (ev.type == NetEventType::WatchSnapshot) {
             if (ev.watchSlot == 0) {
                 if (page_ == Page::Menu) {
@@ -281,14 +286,46 @@ void App::enterMenu() {
 }
 
 void App::exitRoom() {
+    enterSetup(mods_->setupOf("training"));
     if (roomMode_ == "duel") enterDuel();
     else if (roomMode_ == "open-melee") enterRooms(roomMode_);
     else enterMenu();
 }
 
-void App::setMods(std::shared_ptr<const ServerMods> mods) {
+void App::enterSetup(const RoomSetup& setup) {
+    if (setup == setup_) return;
+    setup_ = setup;
+    applySetup();
+}
+
+void App::applySetup() {
+    // They point at cards.
+    battle_.reset();
+    previewItem_ = nullptr;
+    i18n_.setModsOn(setup_.mods);
+    catalog_.apply(setup_, i18n_.cardNames());
+    bibleCatIdx_ = std::min(bibleCatIdx_, biblePages() - 1);
+    bibleSelectedIdx_ = 0;
+    bibleScroll_ = 0.0f;
+    for (auto& shown : panelShows_) shown.clear();
+    // The pictures of a few cards are here before the first one is dealt.
+    std::vector<std::string> pictures;
+    for (const auto& card : catalog_.models()) if (card.isAdded && !card.isHidden) pictures.push_back(card.imageKey());
+    if (pictures.size() <= 40) for (const auto& key : pictures) assets_.hasSprite(key);
+}
+
+void App::setMods(std::shared_ptr<const ServerMods> mods, bool isAnswer) {
     mods_ = std::move(mods);
-    i18n_.setModTexts(mods_->locales);
+    areModsKnown_ = isAnswer;
+    battle_.reset();
+    setAddedContent(mods_->content);
+    i18n_.setMods(mods_->locales, mods_->ids);
+    catalog_.addCards(mods_->cards);
+    assets_.pictures().setServer(mods_->ids.empty() || config_.serverProfile == "official" ? "" : DogfieldBackend::normalizeUrl(config_.dogfieldUrl));
+    const bool isInRoom = page_ == Page::Room;
+    setup_ = isInRoom && roomState_.setup ? *roomState_.setup : mods_->setupOf(isInRoom ? roomMode_ : "training");
+    applySetup();
+    if (isInRoom && isAnswer) reloadRoom();
     // The ring is as long as the list. The same mode stays in front.
     const int count = static_cast<int>(modes_.size()), front = ((menuTarget_ % count) + count) % count;
     modes_ = originalModes();
@@ -305,8 +342,7 @@ std::string App::baseOf(const std::string& mode) const {
 }
 
 Rules App::roomRules() const {
-    const auto found = mods_->rules.find(roomMode_);
-    return Rules::forMode(roomMode_).with(found == mods_->rules.end() ? nlohmann::json() : found->second).with(roomState_.rules);
+    return Rules::forMode(roomMode_).with(setup_.rules);
 }
 
 /** Not before it is known that the server still has the mode. */
@@ -341,6 +377,8 @@ void App::openRoom(const std::string& mode, const std::string& roomId) {
     keepAliveTimerMs_ = 0.0f;
     roomState_ = RoomState{};
     battle_.reset();
+    hasAskedForMods_ = false;
+    enterSetup(mods_->setupOf(mode));
     lastGameUpdateCount_ = 0;
     chatLog_.clear();
     floatingMessages_.clear();
@@ -432,10 +470,14 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
     }
 
     roomState_ = decodeLobbyState(doc);
-    if (const std::string unknown = mods_->unknownMod(roomMode_, roomState_); !unknown.empty() && !roomLeaving_) {
-        setStatus("This room uses the mod " + unknown + ", which the 3DS does not have.", 6000.0f);
-        return leaveRoom();
+    const RoomSetup& setup = roomState_.setup ? *roomState_.setup : mods_->setupOf(roomMode_);
+    if (areModsKnown_ && !hasAskedForMods_ && !mods_->knows(setup)) {
+        // The server started again with others.
+        hasAskedForMods_ = true;
+        areModsKnown_ = false;
+        net_.loadMods();
     }
+    enterSetup(setup);
     std::string uid = net_.userId();
     bool isMember = false;
     for (const auto& u : roomState_.users) {
@@ -463,6 +505,9 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
     needsReload_ = false;
     // Other news of the room can come before the battle does.
     if (roomState_.game.has_value() != wasInBattle_) isStarting_ = false;
+
+    // Without the mods some cards would be missing. The room comes again after them.
+    if (roomState_.game && !areModsKnown_) return;
 
     if (roomState_.game.has_value()) {
         const GameState& gs = *roomState_.game;

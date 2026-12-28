@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <3ds.h>
 #include <citro2d.h>
+#include "pictures.hpp"
 
 namespace gf {
 
@@ -29,8 +30,10 @@ public:
     /** Text that Roboto cannot show comes from the font for this language, and else from the system font. */
     void setLanguage(const std::string& language);
 
-    bool hasSprite(const std::string& key) const;
+    /** Those of mods come from the server, so they may be there only later. */
+    bool hasSprite(const std::string& key) const { return getSprite(key).tex != nullptr; }
     C2D_Image getSprite(const std::string& key) const;
+    Pictures& pictures() { return pictures_; }
 
     /** Width of one line in pixels, at a font size in pixels. */
     float textWidth(const std::string& text, float size, bool bold) const;
@@ -38,6 +41,7 @@ public:
     void drawLine(const std::string& text, float x, float y, float size, bool bold, uint32_t color) const;
 
 private:
+    mutable Pictures pictures_;
     std::unordered_map<std::string, C2D_SpriteSheet> sheets_;
     std::unordered_map<std::string, SpriteEntry> manifest_;
     FontFace roboto_[2][2]; // bold, large

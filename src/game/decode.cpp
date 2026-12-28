@@ -208,6 +208,23 @@ GameState decodeGameState(const nlohmann::json& data) {
     return gs;
 }
 
+RoomSetup decodeRoomSetup(const nlohmann::json& data) {
+    RoomSetup setup;
+    if (!data.is_object()) return setup;
+    if (data.contains("rules") && data["rules"].is_object()) setup.rules = data["rules"];
+    const auto texts = [&](const char* key, auto take) {
+        if (data.contains(key) && data[key].is_array()) for (const auto& text : data[key]) if (text.is_string()) take(text.get<std::string>());
+    };
+    texts("mods", [&](std::string id) { setup.mods.push_back(std::move(id)); });
+    texts("hiddenCards", [&](std::string key) { setup.hiddenCards.insert(std::move(key)); });
+    if (data.contains("patches") && data["patches"].is_array()) {
+        for (const auto& patch : data["patches"]) {
+            if (patch.is_object() && patch.contains("fields") && patch["fields"].is_object()) setup.patches.emplace_back(jStr(patch, "key"), patch["fields"]);
+        }
+    }
+    return setup;
+}
+
 RoomState decodeLobbyState(const nlohmann::json& data) {
     RoomState rs;
     if (!data.is_object()) return rs;
@@ -232,14 +249,7 @@ RoomState decodeLobbyState(const nlohmann::json& data) {
         }
     }
     rs.tiebreakGF = jOptInt(data, "tiebreakGF");
-    if (data.contains("setup") && data["setup"].is_object()) {
-        const auto& setup = data["setup"];
-        if (setup.contains("rules")) rs.rules = setup["rules"];
-        if (setup.contains("mods") && setup["mods"].is_array()) {
-            rs.hasSetup = true;
-            for (const auto& mod : setup["mods"]) if (mod.is_string()) rs.modIds.push_back(mod.get<std::string>());
-        }
-    }
+    if (data.contains("setup") && data["setup"].is_object()) rs.setup = decodeRoomSetup(data["setup"]);
     if (data.contains("game") && data["game"].is_object()) {
         rs.game = decodeGameState(data["game"]);
     }

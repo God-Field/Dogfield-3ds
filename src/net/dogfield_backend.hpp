@@ -8,6 +8,7 @@ namespace gf {
 
 class DogfieldBackend : public ServerBackend {
 public:
+    static std::string normalizeUrl(std::string url);
     DogfieldBackend(std::string baseUrl, AccountStore& accounts);
 
     bool isSignedIn() const override { return !uid_.empty() && !token_.empty(); }
@@ -29,7 +30,7 @@ public:
         long& outStatus,
         std::string& outError) override;
 
-    bool readMods(nlohmann::json& outContent, long& outStatus, std::string& outError) override;
+    bool readMods(std::string& outText, long& outStatus, std::string& outError) override;
 
     void watchDoc(
         const std::string& path,
@@ -43,7 +44,6 @@ private:
     std::string uid_;
     std::string token_;
 
-    static std::string normalizeUrl(std::string url);
 };
 
 } // namespace gf

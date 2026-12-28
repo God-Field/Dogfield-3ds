@@ -115,6 +115,9 @@ private:
     // What this server has: the original modes, and those of its mods that this app can show
     std::shared_ptr<const ServerMods> mods_ = std::make_shared<const ServerMods>();
     std::vector<ModeInfo> modes_ = originalModes();
+    bool areModsKnown_ = false;      // or else the server has not answered yet
+    bool hasAskedForMods_ = false;   // again, because this room has some that are not in the list
+    RoomSetup setup_;                // of the room, and outside of rooms the one of Training, as in the original
 
     // The list of open rooms
     std::string listMode_;
@@ -223,7 +226,10 @@ private:
     void enterRooms(const std::string& mode);
     /** To the screen from which the room was opened. */
     void exitRoom();
-    void setMods(std::shared_ptr<const ServerMods> mods);
+    void setMods(std::shared_ptr<const ServerMods> mods, bool isAnswer);
+    /** Changes the cards and texts to those of a room. A battle that runs has to start over from the server's view then. */
+    void enterSetup(const RoomSetup& setup);
+    void applySetup();
     /** The original mode that a mode works like. */
     std::string baseOf(const std::string& mode) const;
     /** The numbers of the room that is open. */
@@ -292,6 +298,9 @@ private:
     void drawNameBadge(float x, float y, float w, float h, const Fighter& fighter);
     void drawBubbleFrame(float x, float y, float w, const std::string& title, uint32_t color);
     void drawItemBubble(float x, float y, float w, const ItemDefinition& item, const ItemDisplay& display = {}, bool isDisguised = false, float turn = 0.0f);
+    /** A picture, or until it is there a plate with the first letter of its name. */
+    void drawArt(const std::string& key, const std::string& name, uint32_t color, float x, float y, float w, float h);
+    void drawItemArt(const ItemDefinition& item, float x, float y, float size, float turn = 0.0f);
     /** A tall card with larger words. */
     void drawItemPortrait(float s, const ItemDefinition& item, bool isDisguised);
     void drawCurseBubble(float x, float y, float w, const std::string& curse);
@@ -363,6 +372,12 @@ private:
     // Bible
     struct BibleTile { const ItemDefinition* item; float x, y; };
     std::vector<BibleTile> bibleTiles() const;
+    /** The categories, elements, curses and guardians of the game and of the mods that are on. */
+    std::vector<std::string> shownCategories() const;
+    std::vector<std::string> shownElements() const;
+    std::vector<std::string> shownCurses() const;
+    std::vector<std::string> shownGuardians() const;
+    int biblePages() const;
     std::string bibleNote(const std::string& key) const;
     std::string bibleRate(const ItemDefinition& item) const;
     void selectBiblePage(int page);

@@ -9,7 +9,9 @@
 #include "game/decode.hpp"
 #include "game/rules_engine.hpp"
 #include "game/battle_director.hpp"
+#include "gfx/image_decode.hpp"
 #include "net/config.hpp"
+#include "net/read_file.hpp"
 
 using namespace gf;
 
@@ -52,17 +54,29 @@ static void testTurnTimeout() {
 
 /** Modes only show when the server has them, and rooms with unknown cards are recognized. */
 static void testMods() {
-    const auto content = nlohmann::json::parse(R"({
-        "mods": [{"id": "open-melee", "name": "Open Melee"}, {"id": "storm", "name": "Storm"}],
-        "cards": {"storm/bolt": {"mod": "storm"}},
+    // The cards are not in the order of the alphabet, and the server counts them like this.
+    const ServerMods mods = ServerMods::read(R"({
+        "mods": [{"id": "open-melee", "name": "Open Melee"}, {"id": "storm", "name": "Storm"}, {"id": "moon-amulet"}],
+        "cards": {
+            "storm/thunder-rod": {"name": "Thunder Rod", "category": "weapons", "element": "thunder", "atk": 6, "ability": "stormShock", "giftRate": 3},
+            "storm/lightning-jar": {"name": "Lightning Jar", "category": "gadgets", "targeted": true, "abilityValue": 8, "ability": "storm/lightning-jar"},
+            "storm/boots": {"category": "sundries", "ability": "storm/boots"},
+            "moon-amulet/moon-amulet": {"name": "Moon Amulet", "imageName": "moon-amulet", "category": "sundries", "abilityValue": 10, "price": 30, "giftRate": 1, "ability": "moon-amulet/moon-amulet"}},
+        "categories": {"gadgets": {"base": "sundries", "mod": "storm"}, "broken": {"base": "nothing"}},
+        "curses": {"static": {"color": "#3377dd", "mild": true, "mod": "storm"}},
+        "elements": {"thunder": {"color": "#3377dd", "defendedBy": ["stone"], "mod": "storm"}, "void": {"color": "#000000", "defendedBy": [], "defends": ["fire"]}},
+        "guardians": {"raijin": {"color": "#3377dd", "mod": "storm"}},
+        "abilities": {"stormShock": {"mod": "storm", "passive": true}, "storm/lightning-jar": {"mod": "storm"}, "storm/boots": {"passive": true}, "moon-amulet/moon-amulet": {"base": "boostHP"}},
         "modes": {"open-melee": {"base": "private", "mod": "open-melee"}, "thunderstorm": {"base": "training", "mod": "storm"}},
-        "setups": {"private": {"mods": [], "rules": {}}, "open-melee": {"mods": ["open-melee"], "rules": {"maxPlayers": 12}}, "thunderstorm": {"mods": ["storm"]}},
+        "setups": {"private": {"mods": [], "rules": {}, "hiddenCards": ["storm/thunder-rod"]}, "open-melee": {"mods": ["open-melee"], "rules": {"maxPlayers": 12}},
+            "thunderstorm": {"mods": ["storm"], "patches": [{"key": "weapons/holy-sword", "fields": {"atk": 99, "category": "gadgets", "combinesWith": ["*"]}}]}},
         "locales": {"open-melee": {"en": {"modeNames": {"open-melee": "Open Melee", "duel": "Changed"}, "mod:open-melee": {"none": "No rooms yet"}},
-            "ja": {"modeNames": {"open-melee": "公衆乱闘"}}}, "storm": {"en": {"modeNames": {"thunderstorm": "Thunderstorm"}}}}
+            "ja": {"modeNames": {"open-melee": "公衆乱闘"}}},
+            "storm": {"en": {"modeNames": {"thunderstorm": "Thunderstorm"}, "cards": {"storm/thunder-rod": "Rod", "weapons/holy-sword": "Sword"}, "abilities": {"storm/lightning-jar": "{{value}} damage"}}, "ja": {"cards": {"storm/thunder-rod": "雷"}}}}
     })");
-    const ServerMods mods = ServerMods::read(content);
     assert(mods.modes.size() == 1 && mods.modes[0].key == "open-melee" && mods.modes[0].base == "private");
-    assert(Rules::forMode("open-melee").with(mods.rules.at("open-melee")).maxPlayers == 12);
+    assert(Rules::forMode("open-melee").with(mods.setupOf("open-melee").rules).maxPlayers == 12);
+    assert(mods.setupOf("unknown") == RoomSetup{});
 
     I18n i18n;
     const auto en = loadJsonFile("romfs/i18n/en.json"), ja = loadJsonFile("romfs/i18n/ja.json");
@@ -70,20 +84,95 @@ static void testMods() {
     i18n.setLanguageKey("ja");
     const std::string duel = i18n.modeName("duel");
     assert(i18n.modeName("open-melee") == "open-melee");
-    i18n.setModTexts(mods.locales);
+    i18n.setMods(mods.locales, mods.ids);
     assert(i18n.modeName("open-melee") == "公衆乱闘");
     assert(i18n.text("mod:open-melee", "none") == "No rooms yet"); // not translated
-    assert(i18n.modeName("duel") == duel);
+    assert(i18n.modeName("duel") == duel && i18n.cardNames().empty());
+    i18n.setModsOn({"open-melee"});
+    assert(i18n.modeName("duel") == "Changed");
+    i18n.setModsOn({"storm"});
+    assert(i18n.modeName("duel") == duel && i18n.cardNames().at("storm/thunder-rod") == "雷" && i18n.cardNames().at("weapons/holy-sword") == "Sword");
 
-    const auto room = [](const char* text) { return decodeLobbyState(nlohmann::json::parse(text)); };
-    assert(mods.unknownMod("open-melee", room("{}")).empty());
-    assert(mods.unknownMod("thunderstorm", room("{}")) == "Storm");
-    assert(mods.unknownMod("private", room(R"({"setup": {"mods": ["storm"]}})")) == "Storm");
-    assert(mods.unknownMod("thunderstorm", room(R"({"setup": {"mods": []}})")).empty());
+    setAddedContent(mods.content);
+    assert(mods.content.categories.size() == 1 && mods.content.curses[0].color == 0xFFDD7733);
+    ItemCatalog catalog;
+    catalog.loadFromJson(en["items"]);
+    const int originals = static_cast<int>(catalog.size());
+    const auto sword = *catalog.findByKey("weapons/holy-sword");
+    const int gifts = catalog.totalGiftRate();
+    catalog.addCards(mods.cards);
+    catalog.addCards(mods.cards); // again, when the server starts anew
+    assert(static_cast<int>(catalog.size()) == originals + 4 && catalog.totalGiftRate() == gifts + 4);
+    catalog.apply(mods.setupOf("private"));
+    assert(catalog.totalGiftRate() == gifts + 1 && catalog.findByKey("storm/thunder-rod")->isHidden);
+    catalog.apply(mods.setupOf("thunderstorm"), i18n.cardNames());
+    const auto& rod = catalog.requireModel(originals + 1);
+    const auto& jar = catalog.requireModel(originals + 2);
+    const auto& boots = catalog.requireModel(originals + 3);
+    const auto& amulet = catalog.requireModel(originals + 4);
+    assert(rod.name == "雷" && rod.element == "thunder" && rod.imageKey() == "items/weapons/thunder-rod" && !rod.isHidden && !rod.defendsAgainst);
+    assert(jar.category == "sundries" && jar.imageKey() == "items/gadgets/lightning-jar" && jar.isDirectTargetCommand() && jar.isItemTargetingCommand());
+    assert(!boots.isItemTargetingCommand() && rod.isItemTargetingCommand());
+    assert(amulet.isForTheDead() && amulet.ability == "boostHP" && amulet.effect == "moon-amulet/moon-amulet" && amulet.isItemTargetingCommand() && !amulet.isDirectTargetCommand());
+    const auto& changed = catalog.requireModel(sword.id);
+    assert(changed.attack == 99 && changed.name == "Sword" && changed.category == "sundries" && changed.group == "gadgets" && changed.key == sword.key);
+    assert(summarizeItem(jar, i18n).markup == "8 damage");
+    catalog.apply({});
+    assert(catalog.requireModel(sword.id).attack == sword.attack && catalog.requireModel(sword.id).category == "weapons" && catalog.requireModel(sword.id).group.empty());
+
+    // Pictures that the game already has
+    ItemDefinition dagger;
+    dagger.imageName = "/images/items/weapons/flash-dagger.webp";
+    assert(dagger.imageKey() == "items/weapons/flash-dagger");
+    dagger.imageName = "/flash/a.png";
+    assert(dagger.imageKey() == "/flash/a.png");
+
+    // Elements, curses and lists of cards
+    ItemDefinition stone, fire, hole, plain;
+    stone.element = "stone"; fire.element = "fire"; hole.element = "void";
+    assert(stone.matchesCommandElement("thunder") && !fire.matchesCommandElement("thunder") && !plain.matchesCommandElement("thunder"));
+    assert(!stone.matchesCommandElement("void") && hole.matchesCommandElement("fire") && !hole.matchesCommandElement("water"));
+    assert(isMildCurse("static") && isMildCurse("fog") && !isMildCurse("hell") && elementColorRGBA("thunder") == 0xFFDD7733);
+    assert(listsCard({"*"}, rod) == true && listsCard({"storm/*"}, rod) == true && listsCard({"weapons/*", "!storm/thunder-rod"}, rod) == false);
+    assert(!listsCard({"miracles/*"}, rod) && listsCard({"gadgets/*"}, jar) == true && listsCard({"sundries/*"}, jar) == true && !listsCard({}, jar));
+
+    const auto isPlayed = [&](std::vector<std::string> partners) {
+        ItemDefinition a = sword, b = sword, c = sword;
+        b.key = "storm/other";
+        c.combinesWith = std::move(partners);
+        return canApplyCommand({&a, &b}, c, {});
+    };
+    assert(!isPlayed({}) && isPlayed({"storm/*"}) && isPlayed({"*"}) && !isPlayed({"weapons/holy-sword", "!storm/*"}));
+    ItemDefinition shield;
+    shield.category = "armor";
+    shield.defense = 5;
+    const auto stops = [&] {
+        CommandSelectionContext context;
+        context.mode = CommandMode::Defense;
+        context.incomingAttack = IncomingAttackContext{{&sword}, true};
+        return canApplyCommand({}, shield, context);
+    };
+    shield.element = "fire";
+    const bool isUsual = stops();
+    shield.defendsAgainst.emplace();
+    assert(!stops()); // an empty list is no attack at all
+    shield.defendsAgainst = {"weapons/*"};
+    assert(stops());
+    shield.defendsAgainst.reset();
+    assert(stops() == isUsual);
+    setAddedContent({});
+
+    const auto room = [](const char* text) { return decodeLobbyState(nlohmann::json::parse(text)).setup; };
+    assert(!room("{}") && !room(R"({"setup": 1})"));
+    assert(mods.knows(*room(R"({"setup": {"mods": ["storm"], "hiddenCards": ["storm/boots", "weapons/anything"]}})")));
+    assert(!mods.knows(*room(R"({"setup": {"mods": ["new"]}})")) && !mods.knows(*room(R"({"setup": {"hiddenCards": ["storm/new"]}})")));
 
     // Servers without mods, godfield.net, and answers that are something else
-    for (const char* text : {"null", "[]", "{}", R"({"modes": []})", R"({"modes": {"open-melee": 1}, "setups": [1], "mods": {}, "cards": {"a": 2}})", R"({"modes": {"open-melee": {"base": "duel"}}})"}) {
-        assert(ServerMods::read(nlohmann::json::parse(text)).modes.empty());
+    for (const char* text : {"", "null", "[]", "{}", "<html>", R"({"modes": []})", R"({"modes": {"open-melee": 1}, "setups": [1], "mods": {}, "cards": {"a": 2}, "curses": {"b": 3}, "locales": 1})", R"({"modes": {"open-melee": {"base": "duel"}}, "setups": {"duel": {"patches": [1, {}], "mods": 1}}})"}) {
+        const ServerMods other = ServerMods::read(text);
+        assert(other.modes.empty());
+        catalog.addCards(other.cards);
+        catalog.apply(other.setupOf("duel"));
     }
 
     const auto rooms = OpenRoom::readAll(nlohmann::json::parse(R"({"rooms": [
@@ -96,7 +185,31 @@ static void testMods() {
     assert(firstLetters("公衆乱闘", 2) == "公衆" && firstLetters("ab", 5) == "ab" && firstLetters("ab", 0).empty());
 }
 
+/** Left half red, right half blue and clear in its upper part, twice as wide as high. */
+static void testImages() {
+    for (const char* name : {"lossless.webp", "lossy.webp", "plain.png", "plain.jpg"}) {
+        const std::string data = readFile(std::string("tests/pictures/") + name);
+        const auto pixels = decodeImage(data, 16, 16);
+        assert(pixels && pixels->bytes.size() == 16 * 16 * 4);
+        const auto at = [&](int x, int y) { return &pixels->bytes[(y * 16 + x) * 4]; };
+        const bool isClear = std::string(name) != "plain.jpg";
+        assert(at(2, 6)[0] > 220 && at(2, 6)[2] < 30 && at(2, 6)[3] == 255);
+        assert(at(13, 10)[2] > 220 && at(13, 10)[0] < 30 && at(13, 10)[3] == 255);
+        assert(at(8, 1)[3] == 0 && at(8, 14)[3] == 0); // around it
+        assert(!isClear || at(13, 5)[3] < 10);
+        // Anything can come from a server.
+        for (size_t length = 0; length < data.size(); length += 7) decodeImage(data.substr(0, length), 16, 16);
+        for (size_t i = 0; i < data.size(); ++i) {
+            std::string broken = data;
+            broken[i] = static_cast<char>(broken[i] ^ 0x5A);
+            decodeImage(broken, 16, 16);
+        }
+    }
+    assert(!decodeImage("", 16, 16) && !decodeImage("<html>", 16, 16));
+}
+
 int main() {
+    testImages();
     testTurnTimeout();
     testMods();
     std::cout << "1. Loading romfs/i18n/en.json & ja.json...\n";

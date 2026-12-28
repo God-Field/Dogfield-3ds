@@ -30,11 +30,8 @@ public:
         long& outStatus,
         std::string& outError) = 0;
 
-    /** What the server tells about its mods. Null when it has none. */
-    virtual bool readMods(nlohmann::json& outContent, long& /*outStatus*/, std::string& /*outError*/) {
-        outContent = nullptr;
-        return true;
-    }
+    /** What the server tells about its mods, for ServerMods::read. Empty when it has none. */
+    virtual bool readMods(std::string& /*outText*/, long& /*outStatus*/, std::string& /*outError*/) { return true; }
 
     // Blocking watch loop on a worker thread until *stopFlag is true.
     virtual void watchDoc(

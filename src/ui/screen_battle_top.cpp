@@ -273,7 +273,7 @@ void App::drawRoster() {
         paint_.setAlpha(fighter.dead ? 0.4f : 1.0f);
         float room = w - 14;
         if (!fighter.guardian.empty()) {
-            paint_.sprite("guardians/small/" + fighter.guardian, x + w - 21, y - 1, 22, 17.6f);
+            drawArt("guardians/small/" + fighter.guardian, i18n_.guardianName(fighter.guardian), guardianColor(fighter.guardian), x + w - 21, y - 1, 22, 17.6f);
             room -= 20;
         }
         paint_.text(fighter.shownName(), x + 13, y + 1, room, line, {std::min(15.0f, line * 0.9f), fighter.dead ? TEXT : nameColor(fighter), true, Align::Center});
@@ -305,7 +305,7 @@ void App::drawRoster() {
         paint_.setAlpha(row.fighter->isHidden() ? 0.35f : 1.0f);
         float left = row.x;
         for (const auto& curse : row.fighter->curses) {
-            paint_.sprite("curses/small/" + curse, left, row.y, isTight ? 11 : 16, isTight ? 11 : 16);
+            drawArt("curses/small/" + curse, i18n_.curseName(curse), curseColor(curse), left, row.y, isTight ? 11 : 16, isTight ? 11 : 16);
             left += isTight ? 13 : 16.5f;
         }
     }
@@ -317,7 +317,7 @@ void App::drawEffect(const PlayingEffect& effect) {
     auto word = [&](const std::string& key) { return i18n_.effect(key); };
     auto curseCard = [&](const std::string& curse, float y) {
         paint_.round(x, y, w, h, radius, curseGround(curse));
-        paint_.sprite("curses/medium/" + curse, x + w / 2 - 16, y + 2, 32, 32);
+        drawArt("curses/medium/" + curse, i18n_.curseName(curse), curseColor(curse), x + w / 2 - 16, y + 2, 32, 32);
         paint_.text(i18n_.curseName(curse), x + 6, y + 32, w - 12, 34, {25, TEXT, true, Align::Center, NEUTRAL});
     };
     auto coin = [&](float left, float y, int amount) {

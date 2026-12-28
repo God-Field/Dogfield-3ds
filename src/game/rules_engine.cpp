@@ -1,16 +1,26 @@
 #include "rules_engine.hpp"
+#include "content.hpp"
 #include <algorithm>
 #include <set>
 #include <stdexcept>
 
 namespace gf {
 
-static bool containsStr(const std::vector<std::string>& vec, const std::string& val) {
-    return std::find(vec.begin(), vec.end(), val) != vec.end();
+// Whether a pattern names a card: its key, everything in a category or mod like "weapons/*", or "*" for all.
+static bool matchesCard(const std::string& pattern, const ItemDefinition& card) {
+    if (pattern == "*" || pattern == card.key) return true;
+    if (!pattern.ends_with("/*")) return false;
+    const std::string group = pattern.substr(0, pattern.size() - 2);
+    return group == card.category || group == card.shownCategory() || group == card.key.substr(0, card.key.find('/'));
 }
 
-static bool listsCard(const std::vector<std::string>& list, const ItemDefinition& card) {
-    return containsStr(list, card.imageName) || containsStr(list, card.name);
+std::optional<bool> listsCard(const std::vector<std::string>& patterns, const ItemDefinition& card) {
+    std::optional<bool> isListed;
+    for (const auto& pattern : patterns) {
+        const bool isOut = pattern.starts_with("!");
+        if (matchesCard(isOut ? pattern.substr(1) : pattern, card)) isListed = !isOut && isListed.value_or(true);
+    }
+    return isListed;
 }
 
 std::string combineElements(const std::string& left, const std::string& right) {
@@ -119,6 +129,7 @@ bool isStatTransferEnabled(int hp, int target, int amount, int maxHp, int maxTar
 }
 
 bool isMildCurse(const std::string& curseName) {
+    if (const auto* added = findAdded(addedContent().curses, curseName)) return added->isMild;
     return curseName == "cold" || curseName == "fever" || curseName == "fog" || curseName == "flash";
 }
 
@@ -182,7 +193,7 @@ bool canApplyCommand(
 
         const auto& attacks = context.incomingAttack->items;
         const auto* firstAttack = attacks[0];
-        if (!candidate.defendsAgainst.empty() && !listsCard(candidate.defendsAgainst, *firstAttack)) return false;
+        if (candidate.defendsAgainst && !listsCard(*candidate.defendsAgainst, *firstAttack).value_or(false)) return false;
 
         std::string category = (firstAttack->ability == "categoryWeapons") ? "weapons" : firstAttack->category;
         std::string element = (!selected.empty() && selected[0]->ability == "filterAtkElement")
@@ -198,7 +209,7 @@ bool canApplyCommand(
                 return false;
             }
         }
-        if (!candidate.defendsAgainst.empty()) return true;
+        if (candidate.defendsAgainst) return true;
         if (!context.incomingAttack->hasAttackValue || !(candidate.defense > 0 || candidate.category == "armor")) {
             return false;
         }
@@ -219,14 +230,13 @@ bool canApplyCommand(
             && candidate.ability != "discard"
             && candidate.ability != "sacrifice";
     }
+    bool isPartner = false;
     for (const auto* card : selected) {
-        if (!listsCard(candidate.combinesWith, *card)) {
-            goto check_other;
-        }
+        const auto isListed = listsCard(candidate.combinesWith, *card);
+        if (isListed == false) return false;
+        if (isListed) isPartner = true;
     }
-    if (goesAlong(*initial, candidate)) return true;
-
-check_other:
+    if (isPartner && goesAlong(*initial, candidate)) return true;
     if (selected.back()->category == "miracles" && candidate.ability == "cutCost") return true;
     return candidate.isPlusAttack && initial->category == "weapons" && initial->hitRate == 0;
 }
@@ -344,6 +354,7 @@ uint32_t elementColorRGBA(const std::string& elem) {
     if (elem == "stone")    return 0xFFAA8866; // #6688aa
     if (elem == "light")    return 0xFF00C5C5; // #c5c500
     if (elem == "darkness") return 0xFFCC55AA; // #aa55cc
+    if (const auto* added = findAdded(addedContent().elements, elem)) return added->color;
     return 0xFF4F4F4F;                         // #4f4f4f
 }
 

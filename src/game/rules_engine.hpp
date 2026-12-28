@@ -51,6 +51,8 @@ struct CommandSelectionContext {
 
 bool isRemovalAction(const std::string& ability);
 bool hasAttackValue(const std::vector<const ItemDefinition*>& items, int attackOverride = 0);
+/** Whether a list has a card, or nothing when it does not mention it. "!" in front of a pattern takes cards out. */
+std::optional<bool> listsCard(const std::vector<std::string>& patterns, const ItemDefinition& card);
 bool goesAlong(const ItemDefinition& first, const ItemDefinition& added);
 bool canApplyCommand(
     const std::vector<const ItemDefinition*>& selected,

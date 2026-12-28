@@ -71,6 +71,7 @@ bool Assets::init() {
 }
 
 void Assets::shutdown() {
+    pictures_.shutdown();
     for (auto& [k, s] : sheets_) {
         if (s) C2D_SpriteSheetFree(s);
     }
@@ -86,16 +87,9 @@ void Assets::shutdown() {
     }
 }
 
-bool Assets::hasSprite(const std::string& key) const {
-    return manifest_.find(key) != manifest_.end();
-}
-
 C2D_Image Assets::getSprite(const std::string& key) const {
     auto it = manifest_.find(key);
-    if (it == manifest_.end()) {
-        C2D_Image empty{};
-        return empty;
-    }
+    if (it == manifest_.end()) return pictures_.get(key);
     auto sit = sheets_.find(it->second.sheetName);
     if (sit == sheets_.end() || !sit->second) {
         C2D_Image empty{};

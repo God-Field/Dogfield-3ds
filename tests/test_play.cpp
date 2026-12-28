@@ -10,7 +10,9 @@
 #include <set>
 #include "game/battle_director.hpp"
 #include "game/catalog.hpp"
+#include "game/content.hpp"
 #include "game/decode.hpp"
+#include "game/mods.hpp"
 
 using namespace gf;
 using nlohmann::json;
@@ -32,13 +34,24 @@ int main() {
         texts["items"] = items;
     }
     catalog.loadFromJson(texts["items"]);
-    const Rules rules;
+    Rules rules;
     std::vector<Seat> seats;
     std::mt19937 random;
     auto below = [&](int count) { return count <= 0 ? 0 : static_cast<int>(random() % count); };
 
     for (std::string line; std::getline(std::cin, line);) {
         const json input = json::parse(line);
+        // The mods of the server, and what they come to in the next battles
+        if (input.contains("mods")) {
+            seats.clear();
+            const ServerMods mods = ServerMods::read(input["mods"].get<std::string>());
+            setAddedContent(mods.content);
+            catalog.addCards(mods.cards);
+            const RoomSetup setup = decodeRoomSetup(input["setup"]);
+            catalog.apply(setup);
+            rules = Rules{}.with(setup.rules);
+            continue;
+        }
         if (input.contains("seats")) {
             seats.clear();
             random.seed(input["seed"].get<unsigned>());
@@ -71,7 +84,7 @@ int main() {
                 while (session->popSound()) {}
                 if (below(50) == 0) {
                     session->toggleHandCard(below(static_cast<int>(session->hand().size()) + 2) - 1);
-                    if (const auto alive = session->aliveFighters(); !alive.empty()) session->aimAt(alive[below(static_cast<int>(alive.size()))]->id);
+                    session->aimAt(session->fighters()[below(static_cast<int>(session->fighters().size()))].id);
                     session->changeExchange(below(2), 1);
                     std::string alert;
                     if (session->isPlaying() && session->buildSubmitCommand(alert)) complain(i, "a command while events are shown");
@@ -126,10 +139,8 @@ int main() {
                     const int cardsCount = static_cast<int>(session.hand().size());
                     for (int press = below(attempt < 200 ? 9 : 3); press >= 0; --press) {
                         switch (below(8)) {
-                            case 0: session.aimAt([&] {
-                                const auto alive = session.aliveFighters();
-                                return alive.empty() ? 0 : alive[below(static_cast<int>(alive.size()))]->id;
-                            }()); break;
+                            // Only those that the interface offers
+                            case 0: session.aimAt(session.fighters()[below(static_cast<int>(session.fighters().size()))].id); break;
                             case 1: session.changeExchange(below(2), std::vector<int>{10, 1, -1, -10}[below(4)]); break;
                             default: session.toggleHandCard(below(cardsCount + 1) - 1);
                         }

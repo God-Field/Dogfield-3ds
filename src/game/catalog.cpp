@@ -1,4 +1,6 @@
 #include "catalog.hpp"
+#include "content.hpp"
+#include <algorithm>
 #include <set>
 #include <stdexcept>
 #include <unordered_map>
@@ -82,11 +84,11 @@ bool ItemDefinition::isItemTargetingCommand() const {
     }
     if (category == "sundries") {
         if (isPlusAttack) return false;
-        return kNonTargetingSundryAbilities.find(ability) == kNonTargetingSundryAbilities.end();
+        return !isPassive && kNonTargetingSundryAbilities.find(ability) == kNonTargetingSundryAbilities.end();
     }
     if (category == "miracles") {
         if (isPlusAttack && attack == 0) return false;
-        return kResponseAbilities.find(ability) == kResponseAbilities.end();
+        return !isPassive && kResponseAbilities.find(ability) == kResponseAbilities.end();
     }
     return false;
 }
@@ -110,7 +112,18 @@ std::string ItemDefinition::getWeaponResponseAction(const std::string& itemCateg
     return "";
 }
 
+std::string ItemDefinition::imageKey() const {
+    if (imageName.empty() || imageName[0] != '/') return "items/" + shownCategory() + "/" + imageName;
+    // Mods can use pictures that the game already has.
+    static const std::string folder = "/images/", ending = ".webp";
+    if (imageName.starts_with(folder) && imageName.ends_with(ending)) return imageName.substr(folder.size(), imageName.size() - folder.size() - ending.size());
+    return imageName;
+}
+
 bool ItemDefinition::matchesCommandElement(const std::string& elem) const {
+    const auto lists = [](const std::vector<std::string>& ids, const std::string& id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); };
+    if (const auto* own = findAdded(addedContent().elements, element); own && lists(own->defends, elem)) return true;
+    if (const auto* attack = findAdded(addedContent().elements, elem); attack && attack->defendedBy) return lists(*attack->defendedBy, element);
     if (elem == "fire") return element == "water" || element == "light";
     if (elem == "water") return element == "fire" || element == "light";
     if (elem == "wood") return element == "stone" || element == "light";
@@ -119,114 +132,109 @@ bool ItemDefinition::matchesCommandElement(const std::string& elem) const {
     return true;
 }
 
-static int getInt(const nlohmann::json& j, const char* key, int fallback = 0) {
-    auto it = j.find(key);
-    if (it != j.end() && it->is_number_integer()) return it->get<int>();
-    return fallback;
-}
-
-static std::string getStr(const nlohmann::json& j, const char* key, const std::string& fallback = "") {
-    auto it = j.find(key);
-    if (it != j.end() && it->is_string()) return it->get<std::string>();
-    return fallback;
-}
-
-static bool getBool(const nlohmann::json& j, const char* key, bool fallback = false) {
-    auto it = j.find(key);
-    if (it != j.end() && it->is_boolean()) return it->get<bool>();
-    return fallback;
-}
-
 void ItemCatalog::clear() {
+    cards_.clear();
     models_.clear();
     totalGiftRate_ = 0;
 }
 
-void ItemCatalog::recalculateGiftRates() {
-    totalGiftRate_ = 0;
-    for (const auto& m : models_) {
-        totalGiftRate_ += m.giftRate;
-    }
+/** Changes only the fields that are there. */
+static void setFields(ItemDefinition& card, const CardFields& fields) {
+    if (!fields.is_object()) return;
+    const auto text = [&](const char* name, auto take) {
+        const auto found = fields.find(name);
+        if (found != fields.end()) take(found->is_string() ? found->get<std::string>() : std::string());
+    };
+    const auto number = [&](const char* name, int& value) {
+        const auto found = fields.find(name);
+        if (found != fields.end()) value = found->is_number_integer() ? found->get<int>() : 0;
+    };
+    const auto cards = [&](const char* name) {
+        std::optional<std::vector<std::string>> patterns;
+        const auto found = fields.find(name);
+        if (found == fields.end()) return patterns;
+        patterns.emplace();
+        if (found->is_array()) for (const auto& pattern : *found) if (pattern.is_string()) patterns->push_back(pattern.get<std::string>());
+        return patterns;
+    };
+    text("name", [&](const std::string& value) { card.name = value; });
+    text("imageName", [&](const std::string& value) { card.imageName = value; });
+    text("category", [&](const std::string& value) {
+        const auto* added = findAdded(addedContent().categories, value);
+        card.category = added ? added->base : value;
+        card.group = added ? value : "";
+    });
+    text("ability", [&](const std::string& value) {
+        const auto added = addedContent().abilities.find(value);
+        const bool isAdded = added != addedContent().abilities.end();
+        card.ability = isAdded && !added->second.base.empty() ? added->second.base : value;
+        card.effect = isAdded ? value : "";
+        card.isPassive = isAdded && added->second.isPassive;
+    });
+    text("element", [&](const std::string& value) { card.element = value; });
+    text("curse", [&](const std::string& value) { card.curse = value; });
+    text("guardian", [&](const std::string& value) { card.guardian = value; });
+    number("atk", card.attack);
+    if (const auto plus = fields.find("isPlusAtk"); plus != fields.end()) card.isPlusAttack = !plus->is_null() && *plus != false;
+    number("hitRate", card.hitRate);
+    number("def", card.defense);
+    number("abilityValue", card.abilityValue);
+    number("price", card.price);
+    number("cost", card.cost);
+    number("giftRate", card.giftRate);
+    number("appearanceRate", card.appearanceRate);
+    number(fields.contains("guardianAttackRate") ? "guardianAttackRate" : "guardianActionRate", card.guardianAttackRate);
+    if (const auto targeted = fields.find("targeted"); targeted != fields.end()) card.targeted = *targeted == true;
+    if (auto patterns = cards("combinesWith")) card.combinesWith = std::move(*patterns);
+    if (auto patterns = cards("defendsAgainst")) card.defendsAgainst = std::move(patterns);
 }
 
 void ItemCatalog::loadFromJson(const nlohmann::json& itemsArray) {
     clear();
     if (!itemsArray.is_array()) return;
-
     for (const auto& row : itemsArray) {
         if (!row.is_object()) continue;
-        ItemDefinition def;
-        def.id = static_cast<int>(models_.size()) + 1;
-        def.name = getStr(row, "name");
-        def.imageName = getStr(row, "imageName");
-        def.category = getStr(row, "category");
-        def.element = getStr(row, "element");
-        def.attack = getInt(row, "atk");
-        auto plusIt = row.find("isPlusAtk");
-        def.isPlusAttack = (plusIt != row.end() && !plusIt->is_null() && !(plusIt->is_boolean() && !plusIt->get<bool>()));
-        def.hitRate = getInt(row, "hitRate");
-        def.defense = getInt(row, "def");
-        def.ability = getStr(row, "ability");
-        def.abilityValue = getInt(row, "abilityValue");
-        def.curse = getStr(row, "curse");
-        def.guardian = getStr(row, "guardian");
-        def.price = getInt(row, "price");
-        def.cost = getInt(row, "cost");
-        def.giftRate = getInt(row, "giftRate");
-        def.appearanceRate = getInt(row, "appearanceRate");
-        def.guardianAttackRate = getInt(row, "guardianAttackRate");
-        if (def.guardianAttackRate == 0) {
-            def.guardianAttackRate = getInt(row, "guardianActionRate");
-        }
-        def.targeted = getBool(row, "targeted");
-
-        if (row.contains("combinesWith") && row["combinesWith"].is_array()) {
-            for (const auto& v : row["combinesWith"]) {
-                if (v.is_string()) def.combinesWith.push_back(v.get<std::string>());
-            }
-        }
-        if (row.contains("defendsAgainst") && row["defendsAgainst"].is_array()) {
-            for (const auto& v : row["defendsAgainst"]) {
-                if (v.is_string()) def.defendsAgainst.push_back(v.get<std::string>());
-            }
-        }
-
-        totalGiftRate_ += def.giftRate;
-        models_.push_back(std::move(def));
+        ItemDefinition card;
+        card.id = static_cast<int>(cards_.size()) + 1;
+        setFields(card, row);
+        card.key = card.category + "/" + card.imageName;
+        cards_.push_back(std::move(card));
     }
+    apply({});
 }
 
-void ItemCatalog::applyItemOverride(int id, const nlohmann::json& data) {
-    if (!data.is_object() || id < 1 || id > static_cast<int>(models_.size())) return;
-    ItemDefinition& def = models_[id - 1];
-    if (data.contains("name") && data["name"].is_string()) def.name = data["name"].get<std::string>();
-    if (data.contains("imageName") && data["imageName"].is_string()) def.imageName = data["imageName"].get<std::string>();
-    if (data.contains("category") && data["category"].is_string()) def.category = data["category"].get<std::string>();
-    if (data.contains("element")) def.element = data["element"].is_string() ? data["element"].get<std::string>() : "";
-    if (data.contains("atk")) def.attack = getInt(data, "atk", def.attack);
-    if (data.contains("hitRate")) def.hitRate = getInt(data, "hitRate", def.hitRate);
-    if (data.contains("def")) def.defense = getInt(data, "def", def.defense);
-    if (data.contains("ability") && data["ability"].is_string()) def.ability = data["ability"].get<std::string>();
-    if (data.contains("abilityValue")) def.abilityValue = getInt(data, "abilityValue", def.abilityValue);
-    if (data.contains("price")) def.price = getInt(data, "price", def.price);
-    if (data.contains("cost")) def.cost = getInt(data, "cost", def.cost);
-    if (data.contains("giftRate")) {
-        def.giftRate = getInt(data, "giftRate", def.giftRate);
-        recalculateGiftRates();
+void ItemCatalog::addCards(const std::vector<std::pair<std::string, CardFields>>& cards) {
+    std::erase_if(cards_, [](const ItemDefinition& card) { return card.isAdded; });
+    for (const auto& [key, fields] : cards) {
+        ItemDefinition card;
+        card.id = static_cast<int>(cards_.size()) + 1;
+        card.key = key;
+        card.isAdded = true;
+        card.name = card.imageName = key.substr(key.find('/') + 1);
+        setFields(card, fields);
+        cards_.push_back(std::move(card));
+    }
+    apply({});
+}
+
+void ItemCatalog::apply(const RoomSetup& setup, const std::map<std::string, std::string>& names) {
+    models_ = cards_;
+    const auto find = [this](const std::string& key) { return std::find_if(models_.begin(), models_.end(), [&](const ItemDefinition& card) { return card.key == key; }); };
+    for (const auto& [key, fields] : setup.patches) if (const auto card = find(key); card != models_.end()) setFields(*card, fields);
+    for (const auto& [key, name] : names) if (const auto card = find(key); card != models_.end()) card->name = name;
+    totalGiftRate_ = 0;
+    for (auto& card : models_) {
+        card.isHidden = setup.hiddenCards.contains(card.key);
+        if (!card.isHidden) totalGiftRate_ += card.giftRate;
     }
 }
 
 const ItemDefinition* ItemCatalog::findById(int id) const {
-    if (id >= 1 && id <= static_cast<int>(models_.size())) {
-        return &models_[id - 1];
-    }
-    return nullptr;
+    return id >= 1 && id <= static_cast<int>(models_.size()) ? &models_[id - 1] : nullptr;
 }
 
-const ItemDefinition* ItemCatalog::findByIndex(int index) const {
-    if (index >= 0 && index < static_cast<int>(models_.size())) {
-        return &models_[index];
-    }
+const ItemDefinition* ItemCatalog::findByKey(const std::string& key) const {
+    for (const auto& card : models_) if (card.key == key) return &card;
     return nullptr;
 }
 

@@ -148,16 +148,16 @@ bool DogfieldBackend::readDoc(
     }
 }
 
-bool DogfieldBackend::readMods(nlohmann::json& outContent, long& outStatus, std::string& outError) {
-    const auto resp = HttpClient::request("GET", baseUrl_ + "/mods.json", {});
+bool DogfieldBackend::readMods(std::string& outText, long& outStatus, std::string& outError) {
+    // It can be 200 KB, over a bad connection.
+    auto resp = HttpClient::request("GET", baseUrl_ + "/mods.json", {}, "", 60000);
     outStatus = resp.statusCode;
     if (!resp.ok()) {
         outError = resp.error.empty() ? ("HTTP " + std::to_string(resp.statusCode)) : resp.error;
         // Older servers do not know the question.
         return resp.error.empty() && resp.statusCode >= 400 && resp.statusCode < 500;
     }
-    outContent = nlohmann::json::parse(resp.body, nullptr, false);
-    if (outContent.is_discarded()) outContent = nullptr;
+    outText = std::move(resp.body);
     return true;
 }
 

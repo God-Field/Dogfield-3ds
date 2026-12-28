@@ -37,7 +37,9 @@ void BattleSession::advanceSteps(float dtMs) {
             }
             const BattleEvent event = std::move(events_.front());
             events_.pop_front();
-            playEvent(event);
+            const auto shown = event.raw.find("shownPlayerId");
+            if (event.raw.is_object() && shown != event.raw.end() && shown->is_number_integer()) playEventOf(shown->get<int>(), event);
+            else playEvent(event);
             flushScript();
             continue;
         }
@@ -85,6 +87,21 @@ void BattleSession::beside(int id, const std::function<void(Side)>& run) {
     auto before = std::make_shared<BoardState>(board_);
     act([this, side, id] { setBadge(side, id); });
     run(side);
+    restoreBoard(before);
+}
+
+/** An event about somebody, whom mods can name even when they are not on the board. */
+void BattleSession::playEventOf(int id, const BattleEvent& event) {
+    const Side side = board_.targetSide();
+    const int shown = id == idOn(board_.attackSide()) ? 0 : id;
+    if (shown == idOn(side)) return playEvent(event);
+    auto before = std::make_shared<BoardState>(board_);
+    setBadge(side, shown);
+    playEvent(event);
+    restoreBoard(before);
+}
+
+void BattleSession::restoreBoard(std::shared_ptr<const BoardState> before) {
     act([this, before] {
         for (int i : {0, 1}) {
             board_.badges[i] = before->badges[i];
@@ -1114,6 +1131,20 @@ void BattleSession::playEvent(const BattleEvent& event) {
         if (event.attack) playDyingAttack(*event.attack, slot);
     } else if (action == "revive") {
         playRevive(id, slot);
+    } else if (action == "moon-amulet:revive") {
+        // Of a mod. What comes with it has events of its own.
+        pushSound("revive");
+        with(id, [&](Fighter& fighter) {
+            fighter.dead = false;
+            fighter.stats.mp = event.mp;
+            fighter.stats.cp = event.cp;
+            if (self() && fogCover_ == CoverState::On && fighter.isEnemyOf(*self())) fighter.fog = FogState::Closed;
+        });
+        wait(NORMAL);
+    } else if (action == "storm:strike") {
+        // Lightning of the mod Storm, before its damage
+        pushSound("devil-to-deal-damage-1");
+        wait(NORMAL);
 
     // The end of prophets and battles
     } else if (action == "die") {

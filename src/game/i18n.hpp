@@ -1,7 +1,8 @@
 #pragma once
 
+#include <map>
 #include <string>
-#include <unordered_map>
+#include <vector>
 #include "json.hpp"
 
 namespace gf {
@@ -10,8 +11,18 @@ class I18n {
 public:
     bool loadFromJson(const nlohmann::json& enJson, const nlohmann::json& activeJson);
 
-    /** Texts that the mods of a server add, by mod and language. The original ones stay as they are. */
-    void setModTexts(nlohmann::json locales) { modTexts_ = std::move(locales); }
+    /**
+     * Texts of the mods of a server, by mod and language, and the mods in the order they load. Those that are on
+     * can replace texts of the game, and the others only add some, like the names of their modes.
+     */
+    void setMods(nlohmann::json locales, std::vector<std::string> ids) {
+        modTexts_ = std::move(locales);
+        modIds_ = std::move(ids);
+        modsOn_.clear();
+    }
+    void setModsOn(std::vector<std::string> ids) { modsOn_ = std::move(ids); }
+    /** Names that mods have for cards in this language, by key. */
+    std::map<std::string, std::string> cardNames() const;
 
     const std::string& languageKey() const { return langKey_; }
     void setLanguageKey(const std::string& key) { langKey_ = key; }
@@ -49,8 +60,13 @@ private:
     nlohmann::json fallbackTexts_;
     nlohmann::json activeTexts_;
     nlohmann::json modTexts_ = nlohmann::json::object();
+    std::vector<std::string> modIds_, modsOn_;
 
-    std::string modText(const std::string& language, const std::string& section, const std::string& key) const;
+    const nlohmann::json* modSection(const std::string& mod, const std::string& language, const std::string& section) const;
+    std::string find(const std::string& section, const std::string& key) const;
+    /** Of the last mod that has it, first in this language and then in English. */
+    std::string modText(bool isOn, const std::string& section, const std::string& key) const;
+    bool isModOn(const std::string& id) const;
 };
 
 } // namespace gf

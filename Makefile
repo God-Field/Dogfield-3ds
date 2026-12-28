@@ -30,6 +30,7 @@ SRCS := \
 	src/main.cpp \
 	src/game/catalog.cpp \
 	src/game/i18n.cpp \
+	src/game/content.cpp \
 	src/game/mods.cpp \
 	src/game/card_summary.cpp \
 	src/game/decode.cpp \
@@ -46,6 +47,8 @@ SRCS := \
 	src/net/log_server.cpp \
 	src/audio/audio_manager.cpp \
 	src/gfx/assets.cpp \
+	src/gfx/image_decode.cpp \
+	src/gfx/pictures.cpp \
 	src/gfx/painter.cpp \
 	src/gfx/stereo_renderer.cpp \
 	src/ui/input.cpp \
@@ -91,8 +94,8 @@ cia: $(BUILD)/$(TARGET).cia
 assets:
 	python3 tools/build_assets.py
 
-TEST_SRCS := src/game/catalog.cpp src/game/i18n.cpp src/game/mods.cpp src/game/card_summary.cpp src/game/decode.cpp src/game/rules_engine.cpp \
-	src/game/battle_director.cpp src/game/battle_events.cpp src/net/config.cpp src/net/save_file.cpp
+TEST_SRCS := src/game/catalog.cpp src/game/i18n.cpp src/game/content.cpp src/game/mods.cpp src/game/card_summary.cpp src/game/decode.cpp src/game/rules_engine.cpp \
+	src/game/battle_director.cpp src/game/battle_events.cpp src/net/config.cpp src/net/save_file.cpp src/gfx/image_decode.cpp
 TEST_OBJS := $(patsubst src/%.cpp,$(BUILD)/host/%.o,$(TEST_SRCS))
 TEST_FLAGS := -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -MMD -MP -Isrc -Ithird_party
 

@@ -4,6 +4,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 #include "json.hpp"
 
@@ -63,17 +64,21 @@ inline constexpr int DUEL_TURN_TIMEOUT_MS = 15000;
 
 struct ItemDefinition {
     int id = 0;
+    std::string key;            // `<mod>/<card>`, or `<category>/<imageName>` for the original ones
+    bool isAdded = false;       // by a mod
+    bool isHidden = false;      // the room does not have it
     std::string name;
     std::string imageName;
     std::string category;       // "trade", "weapons", "armor", "sundries", "miracles", "devils", "guardians", "phenomena"
-    std::string group;          // optional mod category override
+    std::string group;          // a category of a mod, whose rules are those of `category`
     std::string element;        // "", "fire", "water", "wood", "stone", "light", "darkness"
     int attack = 0;
     bool isPlusAttack = false;
     int hitRate = 0;
     int defense = 0;
     std::string ability;
-    std::string effect;         // optional mod ability override
+    std::string effect;         // an ability of a mod; `ability` is then the original one whose rules it follows, if there is one
+    bool isPassive = false;     // that ability only works from the hand
     int abilityValue = 0;
     std::string curse;          // "", "cold", "fever", "hell", "heaven", "fog", "flash", "dream", "darkcloud"
     std::string guardian;       // "", "mars", "mercury", "jupiter", "saturn", "uranus", "pluto", "neptune", "venus", "earth", "moon"
@@ -83,17 +88,17 @@ struct ItemDefinition {
     int appearanceRate = 0;
     int guardianAttackRate = 0;
     bool targeted = false;
-    std::vector<std::string> combinesWith;
-    std::vector<std::string> defendsAgainst;
+    std::vector<std::string> combinesWith;                    // cards to play it with, or to keep it apart from; see listsCard
+    std::optional<std::vector<std::string>> defendsAgainst;   // the only attacks it can be played against, whatever their element
 
     const std::string& shownCategory() const {
         return group.empty() ? category : group;
     }
 
-    std::string imageKey() const {
-        if (!imageName.empty() && imageName[0] == '/') return imageName;
-        return "items/" + shownCategory() + "/" + imageName;
-    }
+    /** `items/<category>/<name>`, or a path on the server for pictures elsewhere. */
+    std::string imageKey() const;
+    /** The Moon Amulet brings the dead back, which is the only thing they can be chosen for. */
+    bool isForTheDead() const { return key == "moon-amulet/moon-amulet"; }
 
     bool isItemTargetingCommand() const;
     bool isDirectTargetCommand(bool isGuardian = false) const;
@@ -191,9 +196,18 @@ struct RoomPlayer {
     int team = 0;
 };
 
+/** What the mods of a room come to. */
+struct RoomSetup {
+    std::vector<std::string> mods;                                    // that are on
+    nlohmann::json rules;                                             // null when the server does not tell
+    std::vector<std::pair<std::string, nlohmann::json>> patches;      // what they change on cards, by key
+    std::set<std::string> hiddenCards;                                // keys of those that the room does not have
+    bool operator==(const RoomSetup&) const = default;
+};
+
 struct RoomState {
     std::string password; // or the name of an open room
-    nlohmann::json rules; // those of the server, null when it does not tell
+    std::optional<RoomSetup> setup; // or else the one of its mode
     std::vector<RoomUser> users;
     bool isLocked = false;
     std::vector<RoomPlayer> entries;
@@ -201,8 +215,6 @@ struct RoomState {
     std::optional<GameState> game;
     bool teamsShuffled = false;
     std::vector<std::string> droppedUserIds;
-    bool hasSetup = false; // whether the server tells the mods of this room, or else they are those of its mode
-    std::vector<std::string> modIds;
 };
 
 struct ChatMessage {

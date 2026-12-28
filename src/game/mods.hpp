@@ -4,6 +4,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "content.hpp"
 #include "json.hpp"
 #include "types.hpp"
 
@@ -28,18 +29,20 @@ struct OpenRoom {
 /** The first letters of a text. */
 std::string firstLetters(const std::string& text, size_t count);
 
-/** What a server tells about its mods. This app only has screens for some modes, and only knows the original cards. */
+/** What a server tells about its mods. This app only has screens for some modes. */
 struct ServerMods {
     std::vector<ModeInfo> modes;                                         // those that this app can show
-    std::unordered_map<std::string, nlohmann::json> rules;               // by mode
-    std::unordered_map<std::string, std::vector<std::string>> modsOf;    // that are on in a mode unless its room says otherwise
-    std::unordered_map<std::string, std::string> contentMods;            // names of mods that add cards, curses and so on
-    nlohmann::json locales = nlohmann::json::object();                   // texts of the mods of `modes`, by mod and language
+    std::vector<std::string> ids;                                        // of all mods, in the order they load
+    std::vector<std::pair<std::string, nlohmann::json>> cards;           // by key, in the order the server counts them
+    AddedContent content;
+    std::unordered_map<std::string, RoomSetup> setups;                   // of rooms that do not tell their own, by mode
+    nlohmann::json locales = nlohmann::json::object();                   // texts by mod and language
 
-    /** Anything unexpected counts as no mods. */
-    static ServerMods read(const nlohmann::json& content);
-    /** The name of a mod in this room that this app cannot show, or nothing. */
-    std::string unknownMod(const std::string& mode, const RoomState& room) const;
+    /** Reads `/mods.json`. Anything unexpected counts as no mods. */
+    static ServerMods read(const std::string& text);
+    const RoomSetup& setupOf(const std::string& mode) const;
+    /** Whether all mods and cards of a room are in here, or else the server has new ones. */
+    bool knows(const RoomSetup& setup) const;
 };
 
 } // namespace gf

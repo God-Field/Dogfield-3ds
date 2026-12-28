@@ -12,11 +12,12 @@ A native C++20 Nintendo (New) 3DS client for [God-Field/Dogfield](https://github
   - Battle events follow the original's timing and order. Recorded battles check them against the server's own state.
 - **Stereoscopic 3D**: layers at different depths, controlled by the 3D slider, plus guardians, the logo and the game modes turning in real perspective (`shaders/card3d.v.pica`).
 - **Dual-Screen Controls**: everything works by touch, and by buttons where the table below lists them. Names, passwords, addresses and chat use the system keyboard.
-- **Open Melee**: on Dogfield servers with the [mod](https://github.com/God-Field/Dogfield-mods) of that name, the menu has its list of open rooms. The app asks each server for its mods (`/mods.json`) and only shows modes that are there. It only knows the original cards, so it leaves rooms with mods that add others and says why.
+- **Open Melee**: on Dogfield servers with the [mod](https://github.com/God-Field/Dogfield-mods) of that name, the menu has its list of open rooms. The app asks each server for its mods (`/mods.json`) and only shows modes that are there.
 - **All Vanilla Modes & Reference**:
   - Training, Royal Duel (with rating & top rankings), Private Rooms (teams, lock, tiebreak GF, shuffle, chat), Bible card/curse/element/guardian reference, Settings, and all 10 upstream languages, with bundled fonts for Japanese, Korean and Chinese.
   - The card under the cursor is shown large on the top screen. Hands of any size fit (18 cards by default, up to 99 by room rules), and Discard is a button of its own. Gifts drop in, open, and slide to their sorted place. Targets can be tapped under the hand.
   - **Battle motion** in Settings: attacks lean in, hits push back and heavy damage shakes the board. Off keeps the board calm; the timing is the same.
+- **Cards of mods**: rooms can have cards, curses, elements, guardians and categories of [mods](https://github.com/God-Field/Dogfield-mods), and changes to the original cards. They come from `/mods.json` and from the setup of the room, are in the Bible while the room has them, and get their pictures from the server. Until a picture is there, the card has its first letter. What a mod does in its own `client.tsx` does not exist here, except for the Moon Amulet, which can be used on the dead, and the lightning of Storm.
 - **Mod-Ready Data Architecture**:
   - Item catalog, rules, translations, and sprite manifest (`romfs/gfx/manifest.json`) are data-driven to support future mod content.
 
@@ -73,7 +74,7 @@ build/test_replay <output.json>
 
 For longer runs against a checkout of Dogfield whose dependencies are installed:
 
-- `tools/play_games.mjs` lets the client play random commands in every seat against the server's engine, with lost connections and missed updates. Build `tests/test_play.cpp` like the other tests first, then `npx tsx tools/play_games.mjs <Dogfield> 1-100 build/test_play`. Anything the server refuses or shows differently is printed.
+- `tools/play_games.mjs` lets the client play random commands in every seat against the server's engine, with lost connections and missed updates. Build `tests/test_play.cpp` like the other tests first, then `npx tsx tools/play_games.mjs <Dogfield> 1-100 build/test_play`. Anything the server refuses or shows differently is printed. With `MODS=moon-amulet,storm` before it, these mods of the checkout are on, and `MODE` picks another mode than `private`.
 - `make monkey` builds `build/monkey/godfield-3ds.3dsx`, the whole app pressing random buttons by itself until you press START, to leave running in an emulator or on a 3DS. It only plays on a Dogfield server, the one of its settings or of `3dslink <file> http://<server>:<port>`, and has its own settings in `sdmc:/3ds/godfield-3ds/monkey/`.
 - `make monkey-small` builds the same in `build/small` without pictures and sounds, to send over a bad connection. It takes them from a whole app in `sdmc:/3ds/godfield-3ds.3dsx`.
 - `make log` builds the normal app in `build/log`, and `make log-small` one without pictures and sounds in `build/log-small`. Both tell about frame times, memory and errors on port 17492, for example to `nc <3DS> 17492`.

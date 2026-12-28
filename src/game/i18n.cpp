@@ -1,4 +1,5 @@
 #include "i18n.hpp"
+#include <algorithm>
 
 namespace gf {
 
@@ -26,26 +27,57 @@ static std::string lookupSectionKey(const nlohmann::json& root, const std::strin
     return kit->get<std::string>();
 }
 
-bool I18n::has(const std::string& section, const std::string& key) const {
-    return !lookupSectionKey(activeTexts_, section, key).empty() || !lookupSectionKey(fallbackTexts_, section, key).empty();
+bool I18n::isModOn(const std::string& id) const { return std::find(modsOn_.begin(), modsOn_.end(), id) != modsOn_.end(); }
+
+const nlohmann::json* I18n::modSection(const std::string& mod, const std::string& language, const std::string& section) const {
+    const nlohmann::json* at = &modTexts_;
+    for (const std::string* key : {&mod, &language, &section}) {
+        const auto next = at->find(*key);
+        if (next == at->end() || !next->is_object()) return nullptr;
+        at = &*next;
+    }
+    return at;
 }
 
-std::string I18n::text(const std::string& section, const std::string& key) const {
-    std::string res = lookupSectionKey(activeTexts_, section, key);
-    if (res.empty()) res = lookupSectionKey(fallbackTexts_, section, key);
-    if (res.empty()) res = modText(langKey_, section, key);
-    if (res.empty()) res = modText("en", section, key);
-    return res.empty() ? key : res;
-}
-
-std::string I18n::modText(const std::string& language, const std::string& section, const std::string& key) const {
-    for (const auto& languages : modTexts_) {
-        const auto texts = languages.find(language);
-        if (texts == languages.end()) continue;
-        std::string found = lookupSectionKey(*texts, section, key);
-        if (!found.empty()) return found;
+std::string I18n::modText(bool isOn, const std::string& section, const std::string& key) const {
+    if (isOn && modsOn_.empty()) return "";
+    static const std::string english = "en";
+    for (const std::string* language : {&langKey_, &english}) {
+        for (auto id = modIds_.rbegin(); id != modIds_.rend(); ++id) {
+            if (isModOn(*id) != isOn) continue;
+            const auto* texts = modSection(*id, *language, section);
+            if (!texts) continue;
+            const auto found = texts->find(key);
+            if (found != texts->end() && found->is_string() && !found->get_ref<const std::string&>().empty()) return found->get<std::string>();
+        }
     }
     return "";
+}
+
+std::string I18n::find(const std::string& section, const std::string& key) const {
+    std::string found = modText(true, section, key);
+    if (found.empty()) found = lookupSectionKey(activeTexts_, section, key);
+    if (found.empty()) found = lookupSectionKey(fallbackTexts_, section, key);
+    if (found.empty()) found = modText(false, section, key);
+    return found;
+}
+
+bool I18n::has(const std::string& section, const std::string& key) const { return !find(section, key).empty(); }
+
+std::string I18n::text(const std::string& section, const std::string& key) const {
+    const std::string found = find(section, key);
+    return found.empty() ? key : found;
+}
+
+std::map<std::string, std::string> I18n::cardNames() const {
+    std::map<std::string, std::string> names;
+    for (const std::string& language : {std::string("en"), langKey_}) {
+        for (const auto& id : modIds_) {
+            const auto* cards = isModOn(id) ? modSection(id, language, "cards") : nullptr;
+            if (cards) for (const auto& [key, name] : cards->items()) if (name.is_string()) names[key] = name.get<std::string>();
+        }
+    }
+    return names;
 }
 
 std::string I18n::replaceFirst(const std::string& src, const std::string& token, const std::string& val) {

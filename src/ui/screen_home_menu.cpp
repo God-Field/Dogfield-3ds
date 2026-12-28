@@ -44,7 +44,7 @@ void App::setServer(const std::string& profile) {
     config_.serverProfile = profile;
     config_.save();
     net_.rebuildBackend();
-    setMods(std::make_shared<const ServerMods>()); // those of the former server
+    setMods(std::make_shared<const ServerMods>(), false); // those of the former server
     signedInOnce_ = false;
 }
 

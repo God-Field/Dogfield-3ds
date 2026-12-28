@@ -1,5 +1,6 @@
 #include "theme.hpp"
 #include <algorithm>
+#include "game/content.hpp"
 
 namespace gf::theme {
 
@@ -24,13 +25,17 @@ uint32_t guardianColor(const std::string& guardian) {
     static const uint32_t colors[] = {rgb(0xff6666), rgb(0x6666ff), rgb(0xff9900), rgb(0x6688aa), rgb(0xc5c500),
                                       rgb(0xaa55cc), rgb(0x00aaee), rgb(0x008800), rgb(0xeeaaaa), rgb(0xbbbb77)};
     const int index = indexOf(allGuardians(), guardian);
-    return index < 0 ? TEXT : colors[index];
+    if (index >= 0) return colors[index];
+    const auto* added = findAdded(addedContent().guardians, guardian);
+    return added ? added->color : TEXT;
 }
 
 uint32_t curseColor(const std::string& curse) {
     static const uint32_t colors[] = {rgb(0x6688aa), rgb(0xff6666), TEXT, TEXT, rgb(0x6666ff), rgb(0xc5c500), rgb(0xff9900), rgb(0xaa55cc)};
     const int index = indexOf(allCurses(), curse);
-    return index < 0 ? TEXT : colors[index];
+    if (index >= 0) return colors[index];
+    const auto* added = findAdded(addedContent().curses, curse);
+    return added ? added->color.value_or(TEXT) : TEXT;
 }
 
 uint32_t curseGround(const std::string& curse) {

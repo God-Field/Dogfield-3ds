@@ -2,6 +2,7 @@
 
 #include <deque>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -170,6 +171,12 @@ public:
     const Fighter* findFighter(int id) const;
     std::vector<const Fighter*> aliveFighters() const;
     std::vector<const Fighter*> enemiesOfSelf() const;
+    /** Whether the chosen cards can be for this one: everybody alive, or for a card that brings the dead back, them and oneself. */
+    bool canAimAt(const Fighter& fighter) const;
+    /** Whether the chosen card can bring somebody back, which nobody would guess without seeing the names. */
+    bool canReachTheDead() const;
+    /** Whom the buttons go through. */
+    std::vector<const Fighter*> aimTargets() const;
 
     const std::vector<HandCard>& hand() const { return hand_; }
     const std::optional<HandCard>& tradeCard() const { return tradeCard_; }
@@ -266,6 +273,8 @@ private:
     void flushScript();
     void advanceSteps(float dtMs);
     void playEvent(const BattleEvent& event);
+    void playEventOf(int id, const BattleEvent& event);
+    void restoreBoard(std::shared_ptr<const BoardState> before);
 
     Fighter* fighterOn(Side side);
     int idOn(Side side) const;

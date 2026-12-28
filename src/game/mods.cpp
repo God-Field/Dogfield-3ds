@@ -1,5 +1,6 @@
 #include "mods.hpp"
 #include <algorithm>
+#include "decode.hpp"
 
 namespace gf {
 
@@ -23,50 +24,40 @@ static int numberAt(const nlohmann::json& object, const std::string& key) {
     return value.is_number_integer() ? value.get<int>() : 0;
 }
 
-ServerMods ServerMods::read(const nlohmann::json& content) {
+ServerMods ServerMods::read(const std::string& text) {
     ServerMods found;
-    for (const auto& known : KNOWN_MODES) {
-        const auto& mode = at(at(content, "modes"), known.key);
-        if (textAt(mode, "base") != known.base) continue;
-        found.modes.push_back(known);
-        const std::string mod = textAt(mode, "mod");
-        const auto& texts = at(at(content, "locales"), mod);
-        if (texts.is_object()) found.locales[mod] = texts;
+    // The order of the cards counts, which the usual objects do not keep.
+    const auto ordered = nlohmann::ordered_json::parse(text, nullptr, false);
+    if (!ordered.is_object()) return found;
+    if (const auto cards = ordered.find("cards"); cards != ordered.end() && cards->is_object()) {
+        for (const auto& [key, fields] : cards->items()) found.cards.emplace_back(key, nlohmann::json(fields));
     }
-    const auto& setups = at(content, "setups");
-    if (setups.is_object()) {
-        for (const auto& [mode, setup] : setups.items()) {
-            if (at(setup, "rules").is_object()) found.rules[mode] = at(setup, "rules");
-            const auto& mods = at(setup, "mods");
-            if (mods.is_array()) for (const auto& mod : mods) if (mod.is_string()) found.modsOf[mode].push_back(mod.get<std::string>());
-        }
-    }
-    for (const char* kind : {"cards", "curses", "elements", "guardians", "categories"}) {
-        const auto& entries = at(content, kind);
-        if (!entries.is_object()) continue;
-        for (const auto& [key, entry] : entries.items()) {
-            const std::string mod = textAt(entry, "mod");
-            if (!mod.empty()) found.contentMods.try_emplace(mod, mod);
-        }
-    }
-    const auto& mods = at(content, "mods");
-    if (mods.is_array()) {
-        for (const auto& mod : mods) {
-            const auto named = found.contentMods.find(textAt(mod, "id"));
-            if (named != found.contentMods.end() && !textAt(mod, "name").empty()) named->second = textAt(mod, "name");
-        }
-    }
+    const auto part = [&](const char* name) { return ordered.contains(name) ? nlohmann::json(ordered[name]) : nlohmann::json(); };
+    nlohmann::json added = nlohmann::json::object();
+    for (const char* kind : {"categories", "curses", "elements", "guardians", "abilities"}) added[kind] = part(kind);
+    found.content = AddedContent::read(added);
+    const auto modes = part("modes"), mods = part("mods"), setups = part("setups");
+    for (const auto& known : KNOWN_MODES) if (textAt(at(modes, known.key), "base") == known.base) found.modes.push_back(known);
+    if (mods.is_array()) for (const auto& mod : mods) if (const auto id = textAt(mod, "id"); !id.empty()) found.ids.push_back(id);
+    if (setups.is_object()) for (const auto& [mode, setup] : setups.items()) found.setups[mode] = decodeRoomSetup(setup);
+    if (auto locales = part("locales"); locales.is_object()) found.locales = std::move(locales);
     return found;
 }
 
-std::string ServerMods::unknownMod(const std::string& mode, const RoomState& room) const {
-    const auto defaults = modsOf.find(mode);
-    if (!room.hasSetup && defaults == modsOf.end()) return "";
-    for (const auto& mod : room.hasSetup ? room.modIds : defaults->second) {
-        const auto found = contentMods.find(mod);
-        if (found != contentMods.end()) return found->second;
-    }
-    return "";
+const RoomSetup& ServerMods::setupOf(const std::string& mode) const {
+    static const RoomSetup original;
+    const auto found = setups.find(mode);
+    return found == setups.end() ? original : found->second;
+}
+
+bool ServerMods::knows(const RoomSetup& setup) const {
+    if (!std::all_of(setup.mods.begin(), setup.mods.end(), [this](const std::string& id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); })) return false;
+    std::set<std::string> keys;
+    for (const auto& [key, fields] : cards) keys.insert(key);
+    return std::all_of(setup.hiddenCards.begin(), setup.hiddenCards.end(), [&](const std::string& key) {
+        const auto& originals = allCategories();
+        return keys.contains(key) || std::find(originals.begin(), originals.end(), key.substr(0, key.find('/'))) != originals.end();
+    });
 }
 
 std::vector<OpenRoom> OpenRoom::readAll(const nlohmann::json& answer) {

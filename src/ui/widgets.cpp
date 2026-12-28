@@ -276,18 +276,29 @@ void App::drawBubbleFrame(float x, float y, float w, const std::string& title, u
     paint_.text(title, x + left + 6 * s, y + pad, right - left - 10 * s, middle - pad, {23 * s, color, true});
 }
 
+void App::drawArt(const std::string& key, const std::string& name, uint32_t color, float x, float y, float w, float h) {
+    if (assets_.hasSprite(key)) return paint_.sprite(key, x, y, w, h);
+    paint_.round(x, y, w, h, std::min(w, h) * 0.12f, color);
+    paint_.text(firstLetters(name, 1), x, y, w, h, {h * 0.6f, PAGE, true, Align::Center});
+}
+
+void App::drawItemArt(const ItemDefinition& item, float x, float y, float size, float turn) {
+    const std::string key = item.imageKey();
+    if (std::fabs(turn) > 1.0f && assets_.hasSprite(key)) paint_.standing(key, x, y, size, size, turn);
+    else drawArt(key, item.name, itemColor(item), x, y, size, size);
+}
+
 void App::drawItemBubble(float x, float y, float w, const ItemDefinition& item, const ItemDisplay& display, bool isDisguised, float turn) {
     const float s = w / 300, left = x + 90 * s, top = y + 40 * s, art = 80 * s;
     const uint32_t color = itemColor(item);
     drawBubbleFrame(x, y, w, item.name, color);
-    if (std::fabs(turn) > 1.0f) paint_.standing(item.imageKey(), x + 5 * s, y + 5 * s, art, art, turn);
-    else paint_.sprite(item.imageKey(), x + 5 * s, y + 5 * s, art, art);
+    drawItemArt(item, x + 5 * s, y + 5 * s, art, turn);
     if (isDisguised) paint_.sprite("items/fake", x + 5 * s, y + 5 * s, art, art, 0.5f);
 
     const bool hasPrice = item.price > 0, hasCost = !hasPrice && item.cost > 0;
     const ItemSummary words = summarizeItem(item, i18n_, display);
     const float room = hasPrice ? 155 : hasCost ? 150 : 200;
-    if (!item.element.empty()) paint_.sprite("elements/" + item.element, left + 3 * s, top + 3 * s, 20 * s, 20 * s);
+    if (!item.element.empty()) drawArt("elements/" + item.element, i18n_.elementName(item.element), color, left + 3 * s, top + 3 * s, 20 * s, 20 * s);
     paint_.text(words.primary, left + 28 * s, top + 2 * s, (hasPrice || hasCost ? 125 : 170) * s, 23 * s, {23 * s, color, true});
     paint_.text(words.secondary, left + 5 * s, top + 26 * s, room * s, 18 * s, {17 * s, color});
     if (!words.markup.empty()) paint_.paragraph(words.markup, left + 5 * s, top, room * s, 45 * s, {17 * s, color}, 1.25f, true);
@@ -311,15 +322,15 @@ void App::drawItemPortrait(float s, const ItemDefinition& item, bool isDisguised
     paint_.round(0, 0, PORTRAIT_W * s, PORTRAIT_H * s, 10, PAGE);
     plate(4, 4, 134, 22);
     paint_.text(item.name, 9 * s, 4 * s, 124 * s, 22 * s, {17 * s, color, true, Align::Center});
-    paint_.sprite(item.imageKey(), 4 * s, 29 * s, 62 * s, 62 * s);
+    drawItemArt(item, 4 * s, 29 * s, 62 * s);
     if (isDisguised) paint_.sprite("items/fake", 4 * s, 29 * s, 62 * s, 62 * s, 0.5f);
 
     const ItemSummary words = summarizeItem(item, i18n_);
-    const std::string kind = i18n_.reference(item.category);
+    const std::string kind = i18n_.reference(item.shownCategory());
     plate(69, 29, 69, 62);
     const bool hasElement = !item.element.empty(), isShort = item.price > 0 || item.cost > 0;
     const float middle = isShort ? 31 : 29, height = isShort ? 23 : 62;
-    if (hasElement) paint_.sprite("elements/" + item.element, 72 * s, (middle + height / 2 - 8) * s, 16 * s, 16 * s);
+    if (hasElement) drawArt("elements/" + item.element, i18n_.elementName(item.element), color, 72 * s, (middle + height / 2 - 8) * s, 16 * s, 16 * s);
     const float left = hasElement ? 90 : 72;
     paint_.text(words.primary.empty() ? kind : words.primary, left * s, middle * s, (135 - left) * s, height * s, {(words.primary.empty() ? 13 : 18) * s, color, true, Align::Center});
     if (item.price > 0) {
@@ -337,7 +348,8 @@ void App::drawItemPortrait(float s, const ItemDefinition& item, bool isDisguised
 
 void App::prepareCard(const ItemDefinition& item, bool isDisguised) {
     constexpr int panel = StereoRenderer::PANELS - 1;
-    const std::string shown = config_.language + "|" + item.imageKey() + "|" + item.name + (isDisguised ? "|dream" : "");
+    const std::string shown = config_.language + "|" + item.imageKey() + "|" + item.name + (isDisguised ? "|dream" : "")
+        + (assets_.hasSprite(item.imageKey()) ? "|art" : "") + (item.element.empty() || assets_.hasSprite("elements/" + item.element) ? "" : "|plain");
     if (panelShows_[panel] == shown || !gfx_.beginPanel(panel, PAGE)) return;
     paint_.setDepth(0.0f);
     paint_.setAlpha(1.0f);
@@ -353,21 +365,21 @@ void App::drawCardPanel(float x, float y, float scale, float turn, float tilt) {
 void App::drawCurseBubble(float x, float y, float w, const std::string& curse) {
     const float s = w / 300;
     drawBubbleFrame(x, y, w, i18n_.curseName(curse), curseColor(curse));
-    paint_.sprite("curses/medium/" + curse, x + 15 * s, y + 15 * s, 60 * s, 60 * s);
+    drawArt("curses/medium/" + curse, i18n_.curseName(curse), curseColor(curse), x + 15 * s, y + 15 * s, 60 * s, 60 * s);
     paint_.paragraph(i18n_.curseDesc(curse), x + 95 * s, y + 40 * s, 196 * s, 45 * s, {17 * s, curseColor(curse)}, 1.25f, true);
 }
 
 void App::drawGuardianBubble(float x, float y, float w, const std::string& guardian) {
     const float s = w / 300;
     drawBubbleFrame(x, y, w, i18n_.guardianName(guardian), guardianColor(guardian));
-    paint_.sprite("guardians/medium/" + guardian, x + 5 * s, y + 12 * s, 80 * s, 65 * s);
+    drawArt("guardians/medium/" + guardian, i18n_.guardianName(guardian), guardianColor(guardian), x + 5 * s, y + 12 * s, 80 * s, 65 * s);
     paint_.paragraph(i18n_.guardianDesc(guardian), x + 95 * s, y + 40 * s, 196 * s, 45 * s, {17 * s, guardianColor(guardian)}, 1.25f, true);
 }
 
 void App::drawPanel(float x, float y, float w, float h, const PanelLook& look) {
     if (look.isFramed) paint_.framed(x, y, w, h, h / 4, look.bgColor, look.fgColor, 2);
     else paint_.round(x, y, w, h, h / 4, look.bgColor);
-    if (!look.element.empty()) paint_.sprite("elements/" + look.element, x + 5, y + (h - 12) / 2, 12, 12);
+    if (!look.element.empty()) drawArt("elements/" + look.element, i18n_.elementName(look.element), look.fgColor, x + 5, y + (h - 12) / 2, 12, 12);
     paint_.text(look.text, x + 5, y, w - 10, h, {h * 0.72f, look.fgColor, true, Align::Center});
 }
 

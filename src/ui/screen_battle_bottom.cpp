@@ -63,7 +63,7 @@ void App::playAgain() {
 }
 
 void App::aimAtNextEnemy(int step) {
-    const auto enemies = battle_->enemiesOfSelf();
+    const auto enemies = battle_->aimTargets();
     if (enemies.empty() || battle_->command().phase != CommandPhase::Attack) return;
     const int count = static_cast<int>(enemies.size());
     int at = -1;
@@ -229,7 +229,7 @@ void App::drawHandCard(const HandCard& card, bool isTrade, float x, float y, flo
             paint_.text(label.text, x + 1, y + size, size - 2, labelHeight - 1, {labelHeight, label.color, true, Align::Center});
         }
     }
-    paint_.sprite((card.isWaking ? card.model : card.shown())->imageKey(), x, y, size, size);
+    drawItemArt(*(card.isWaking ? card.model : card.shown()), x, y, size);
     // A dream fades when it ends.
     if (card.fake && !card.isWaking) paint_.sprite("items/fake", x, y, size, size, 0.5f);
     if (isDisabled) paint_.rect(x, y, size, size, HALF_BLACK);
@@ -390,7 +390,7 @@ void App::drawActions() {
     }
 
     // Left: the discard card and the possible targets. Right: the sum of the chosen cards, which sends them when it is pressed.
-    const bool isAttack = command.phase == CommandPhase::Attack, isAiming = isAttack && command.aimPlayerId != 0;
+    const bool isAttack = command.phase == CommandPhase::Attack, isAiming = isAttack && (command.aimPlayerId != 0 || battle_->canReachTheDead());
     const float submit = !trade ? left : isAiming ? 196 : 52, submitWidth = 316 - submit;
     if (exchangeOpen_ && !command.chosenIndices.empty()) {
         paint_.framed(DISCARD_LEFT, ACTIONS_TOP, DISCARD_SIZE, DISCARD_SIZE, 10, MINT, BRAND, 2);
@@ -420,7 +420,7 @@ void App::drawActions() {
 void App::drawTargets(float x, float y, float w, float h) {
     const Fighter* self = battle_->self();
     std::vector<const Fighter*> fighters;
-    for (const auto& fighter : battle_->fighters()) if (!fighter.dead) fighters.push_back(&fighter);
+    for (const auto& fighter : battle_->fighters()) if (battle_->canAimAt(fighter)) fighters.push_back(&fighter);
     // Nine do not fit. The large roster still has oneself then.
     if (fighters.size() > 8 && self) std::erase_if(fighters, [&](const Fighter* fighter) { return fighter->id == self->id; });
     const int count = static_cast<int>(fighters.size()), rows = 2, columns = std::max(1, (count + rows - 1) / rows);
@@ -526,7 +526,7 @@ void App::drawWideRoster() {
         if (areMiraclesShown_) {
             const int count = static_cast<int>(fighter.usedMiracles.size());
             const float art = h - 2, room = w - name - art, gap = count > 1 ? std::min(art, room / (count - 1)) : art;
-            for (int i = 0; i < count; ++i) paint_.sprite(fighter.usedMiracles[i]->imageKey(), x + name + i * gap, y + 1, art, art);
+            for (int i = 0; i < count; ++i) drawItemArt(*fighter.usedMiracles[i], x + name + i * gap, y + 1, art);
         } else {
             const std::pair<const char*, int> stats[] = {{"hp", fighter.stats.hp}, {"mp", fighter.stats.mp}, {"cp", fighter.stats.cp}};
             const bool hasCurses = !fighter.curses.empty();
@@ -535,12 +535,12 @@ void App::drawWideRoster() {
                 paint_.text(i18n_.game(stats[i].first), left, y, 18, height, {size * 0.7f, SLATE, true});
                 paint_.text(std::to_string(stats[i].second), left + 13, y, 25, height, {size, TEXT, true, Align::Right});
             }
-            for (size_t i = 0; i < fighter.curses.size(); ++i) paint_.sprite("curses/small/" + fighter.curses[i], x + name + 4 + i * 20, y + h - 17, 18, 18);
-            if (!fighter.guardian.empty()) paint_.sprite("guardians/medium/" + fighter.guardian, x + w - 44, y + (h - 34) / 2, 42, 34);
+            for (size_t i = 0; i < fighter.curses.size(); ++i) drawArt("curses/small/" + fighter.curses[i], i18n_.curseName(fighter.curses[i]), curseColor(fighter.curses[i]), x + name + 4 + i * 20, y + h - 17, 18, 18);
+            if (!fighter.guardian.empty()) drawArt("guardians/medium/" + fighter.guardian, i18n_.guardianName(fighter.guardian), guardianColor(fighter.guardian), x + w - 44, y + (h - 34) / 2, 42, 34);
         }
         paint_.setAlpha(1.0f);
         if (fighter.isHidden()) paint_.round(x, y, w, h, std::min(12.0f, h / 2), FOG, 5);
-        if (press(x, y, w, h, 8) && battle_->command().phase == CommandPhase::Attack && !fighter.dead) {
+        if (press(x, y, w, h, 8) && battle_->command().phase == CommandPhase::Attack && battle_->canAimAt(fighter)) {
             battle_->aimAt(fighter.id);
             battleTab_ = BattleTab::Hand;
         }

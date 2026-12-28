@@ -163,6 +163,26 @@ std::vector<const Fighter*> BattleSession::enemiesOfSelf() const {
     return out;
 }
 
+static bool isForTheDead(const CommandState& command, const std::vector<HandCard>& hand) {
+    const int first = command.chosenIndices.empty() ? -1 : command.chosenIndices[0];
+    return first >= 0 && first < static_cast<int>(hand.size()) && hand[first].shown() && hand[first].shown()->isForTheDead();
+}
+
+bool BattleSession::canAimAt(const Fighter& fighter) const {
+    if (!isForTheDead(command_, hand_)) return !fighter.dead;
+    // Whoever left the room stays dead, and a bot has the place.
+    return fighter.id == (self() ? self()->id : 0) || (fighter.dead && !(fighter.isBot && !fighter.userId.empty()));
+}
+
+std::vector<const Fighter*> BattleSession::aimTargets() const {
+    if (!isForTheDead(command_, hand_)) return enemiesOfSelf();
+    std::vector<const Fighter*> targets;
+    for (const auto& fighter : fighters_) if (fighter.dead && canAimAt(fighter)) targets.push_back(&fighter);
+    return targets;
+}
+
+bool BattleSession::canReachTheDead() const { return isForTheDead(command_, hand_) && !aimTargets().empty(); }
+
 bool BattleSession::canAbandon() const {
     const auto* s = self();
     return !isOver_ && s != nullptr && !s->dead;
@@ -549,6 +569,7 @@ void BattleSession::toggleHandCard(int handIndex) {
             }
         }
         if (command_.chosenIndices.empty()) command_.exchange.reset();
+        if (const auto* aim = findFighter(command_.aimPlayerId); aim && !canAimAt(*aim)) aimAt(0);
     } else {
         // Pop incompatible cards from back
         CommandSelectionContext ctx;
@@ -588,7 +609,7 @@ void BattleSession::toggleHandCard(int handIndex) {
                 if (!aimedAtEnemy && !enemies.empty()) {
                     aimAt(enemies[std::rand() % enemies.size()]->id);
                 }
-            } else if (aimedAtEnemy) {
+            } else if (const auto* aim = findFighter(command_.aimPlayerId); aimedAtEnemy || (aim && !canAimAt(*aim))) {
                 aimAt(0);
             }
         }
@@ -616,6 +637,7 @@ void BattleSession::toggleHandCard(int handIndex) {
 
 void BattleSession::aimAt(int fighterId) {
     if (isPlaying_ || command_.phase != CommandPhase::Attack || command_.aimPlayerId == fighterId) return;
+    if (const auto* fighter = findFighter(fighterId); fighter && !canAimAt(*fighter)) return;
     command_.aimPlayerId = fighterId;
     pushSound("target-player");
     const auto* s = self();
