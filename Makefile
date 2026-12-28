@@ -70,11 +70,15 @@ monkey:
 monkey-small:
 	$(MAKE) BUILD=build/small ROMFS= DEFINES="$(DEFINES) -DGODFIELD_LOG -DGODFIELD_MONKEY -DGODFIELD_SMALL" 3dsx
 
+# The normal app with its log, but like monkey-small without pictures and sounds.
+log-small:
+	$(MAKE) BUILD=build/log-small ROMFS= DEFINES="$(DEFINES) -DGODFIELD_LOG -DGODFIELD_SMALL" 3dsx
+
 # The normal app, telling about frame times, memory and errors on port 17492: nc <3DS> 17492
 log:
 	$(MAKE) BUILD=build/log DEFINES="$(DEFINES) -DGODFIELD_LOG" 3dsx
 
-.PHONY: all 3dsx cia assets test clean monkey monkey-small log
+.PHONY: all 3dsx cia assets test clean monkey monkey-small log log-small
 
 all: 3dsx cia
 
