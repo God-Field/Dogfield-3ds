@@ -24,6 +24,13 @@ A native C++20 Nintendo (New) 3DS client for [God-Field/Dogfield](https://github
 - **Mod-Ready Data Architecture**:
   - Item catalog, rules, translations, and sprite manifest (`romfs/gfx/manifest.json`) are data-driven to support future mod content.
 
+## Installing
+
+Take one of the files of the [latest release](https://github.com/God-Field/Dogfield-3ds/releases/latest), for a 3DS with custom firmware:
+
+- `godfield-3ds.cia`: install it with FBI. The game is then in the HOME Menu.
+- `godfield-3ds.3dsx`: copy it to `sdmc:/3ds/` and start it from the Homebrew Launcher.
+
 ## Controls
 
 | Input | Action |
