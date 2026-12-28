@@ -163,8 +163,12 @@ void App::drawFooter(bool hasSettings) {
     }
 }
 
+uint32_t App::selectionColor() const {
+    return page_ == Page::Room && battle_ && battle_->isDark() ? GREEN_NEON : HOT_PINK;
+}
+
 void App::drawFocus(float x, float y, float w, float h, float radius) {
-    paint_.round(x - 2, y - 2, w + 4, h + 4, radius + 2, HOT_PINK);
+    paint_.round(x - 2, y - 2, w + 4, h + 4, radius + 2, selectionColor());
 }
 
 bool App::drawMainAction(float x, float y, float w, float h, const std::string& label, bool isFocused, bool isEnabled) {

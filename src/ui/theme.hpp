@@ -23,7 +23,7 @@ inline constexpr uint32_t PERIWINKLE = rgb(0x7777ff), NOTE_GREEN = rgb(0xf4ffdd)
 inline constexpr uint32_t SLATE = rgb(0x668888), NEUTRAL = rgb(0xeeeeee), VIOLET = rgb(0x6666ff), INDIGO = rgb(0x4444dd);
 inline constexpr uint32_t INK = rgb(0x111111), HOT_PINK = rgb(0xff6699), PURPLE_BRIGHT = rgb(0x9966ff), ROSE = rgb(0xee99bb);
 inline constexpr uint32_t PEACH = rgb(0xffddaa), ORANGE = rgb(0xff9900), OLIVE_BRIGHT = rgb(0xccbb44), AMBER_PALE = rgb(0xffeeaa);
-inline constexpr uint32_t GREEN = rgb(0x00aa00), GREEN_BRIGHT = rgb(0x00cc77), RED_DARK = rgb(0xaa0000), RED_BRIGHT = rgb(0xff0000);
+inline constexpr uint32_t GREEN = rgb(0x00aa00), GREEN_NEON = rgb(0x44ff44), GREEN_BRIGHT = rgb(0x00cc77), RED_DARK = rgb(0xaa0000), RED_BRIGHT = rgb(0xff0000);
 inline constexpr uint32_t DIM = rgb(0x000000, 178), HALF_BLACK = rgb(0x000000, 128), FOG = rgb(0x6666ff, 166);
 
 /** The colours of a team, with 0 for people on their own. */

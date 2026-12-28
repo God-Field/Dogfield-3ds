@@ -10,7 +10,7 @@ namespace gf {
 
 using namespace theme;
 
-static constexpr float ACTIONS_TOP = 194, ACTIONS_HEIGHT = 42, SLIDE_MS = 300;
+static constexpr float ACTIONS_TOP = 194, ACTIONS_HEIGHT = 42, SLIDE_MS = 300, LIFT_MS = 90;
 static float easeOut(float t) { t = 1 - std::clamp(t, 0.0f, 1.0f); return 1 - t * t * t; }
 // The discard card is a button of its own, always in the corner.
 static constexpr float DISCARD_LEFT = 4, DISCARD_SIZE = 42;
@@ -206,7 +206,11 @@ void App::drawHandCard(const HandCard& card, bool isTrade, float x, float y, flo
             paint_.framed(x + 1, top + 1, size - 2, height - 2, 0, PAGE, MINT_PALE, 1);
         }
     };
-    if (isFocused) paint_.rect(x - 2, y - 2, size + 4, size + 4, HOT_PINK);
+    if (isFocused) {
+        // The dark edge parts the outline from cards and backgrounds of the same color.
+        paint_.rect(x - 3, y - 3, size + 6, size + 6, INK);
+        paint_.rect(x - 2, y - 2, size + 4, size + 4, selectionColor());
+    }
     if (!card.model) return flaps(0);
 
     const bool isClosed = card.cover == CardCover::Closed, isOpening = card.cover == CardCover::Opening;
@@ -309,7 +313,7 @@ void App::drawHand() {
             drawHandCard(card, true, DISCARD_LEFT, ACTIONS_TOP, DISCARD_SIZE, 0, isFocused, isDisabled);
             continue;
         }
-        const HandMotion& motion = handMotions_.at(card.key);
+        HandMotion& motion = handMotions_.at(card.key);
         const float way = easeOut(motion.moveMs / SLIDE_MS);
         float x = motion.fromX + (motion.toX - motion.fromX) * way, y = motion.fromY + (motion.toY - motion.fromY) * way;
         float size = motion.fromSize + (motion.toSize - motion.fromSize) * way;
@@ -318,8 +322,11 @@ void App::drawHand() {
         y -= drop * 26;
         const auto opening = card.cover == CardCover::Opening ? giftOpenings_.find(card.key) : giftOpenings_.end();
         const float swell = opening == giftOpenings_.end() ? 0 : std::sin(std::min(1.0f, opening->second / 250) * static_cast<float>(M_PI)) * 0.14f;
-        const float grown = size * (1 + swell - drop * 0.4f);
-        drawHandCard(card, false, x + (size - grown) / 2, y + (size - grown) / 2, grown, grid.label, isFocused, isDisabled);
+        // The one under the cursor stands out from the others.
+        motion.lift = std::clamp(motion.lift + (isFocused ? frameMs_ : -frameMs_) / LIFT_MS, 0.0f, 1.0f);
+        const float grown = size * (1 + swell - drop * 0.4f) + std::round(size * 0.06f) * 2 * easeOut(motion.lift);
+        const float left = std::clamp(x + (size - grown) / 2, 3.0f, 317 - grown);
+        drawHandCard(card, false, left, y + (size - grown) / 2, grown, grid.label, isFocused, isDisabled);
     }
 
     // Sliding over the cards reads them, and so does holding one. A short tap chooses.
@@ -415,7 +422,7 @@ void App::drawTargets(float x, float y, float w, float h) {
         const TeamLook& team = teamLook(fighter.team);
         const float left = x + (i % columns) * (chipWidth + gap), top = y + (i / columns) * (chipHeight + gap);
         const bool isAimed = battle_->command().aimPlayerId == fighter.id;
-        paint_.framed(left, top, chipWidth, chipHeight, 7, team.ground, isAimed ? HOT_PINK : team.line, isAimed ? 2 : 1);
+        paint_.framed(left, top, chipWidth, chipHeight, 7, team.ground, isAimed ? selectionColor() : team.line, isAimed ? 2 : 1);
         paint_.text(fighter.shownName(), left + 4, top, chipWidth - 8, chipHeight, {14, nameColor(fighter), true, Align::Center});
         if (fighter.isHidden()) paint_.round(left, top, chipWidth, chipHeight, 7, FOG);
         if (press(left, top, chipWidth, chipHeight, 7)) return battle_->aimAt(fighter.id);

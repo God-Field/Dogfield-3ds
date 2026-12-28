@@ -163,6 +163,7 @@ private:
         float fromX = 0, fromY = 0, fromSize = 0, toX = 0, toY = 0, toSize = 0;
         float moveMs = 0, ageMs = 0;
         bool isSeen = false;
+        float lift = 0; // from 0 to 1 while the cursor is on it
     };
     std::unordered_map<int, HandMotion> handMotions_;
     int turnCursor_ = 0; // where the cursor was when the turn began
@@ -249,6 +250,8 @@ private:
     void drawNavigation(bool hasBack);
     void drawFooter(bool hasSettings);
     bool drawBarButton(float x, float y, float w, const std::string& icon, const std::string& label = "", bool isActive = false);
+    /** Of the outline around what is selected. The background of the apocalypse is pink itself. */
+    uint32_t selectionColor() const;
     void drawFocus(float x, float y, float w, float h, float radius);
     bool drawMainAction(float x, float y, float w, float h, const std::string& label, bool isFocused = false, bool isEnabled = true);
     bool drawPlateButton(float x, float y, float w, float h, const std::string& label, float size, uint32_t fill, uint32_t ink, bool isFocused = false);

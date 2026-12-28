@@ -268,7 +268,7 @@ void App::drawRoster() {
         const float bend = half < 1 ? 0 : std::pow((index++ - half) / half, 2.0f);
         paint_.setDepth(-0.1f - 0.4f * bend + 0.8f * forward);
         const float x = std::round(ROSTER_LEFT - 4 * forward), w = ROSTER_WIDTH, small = std::min(9.0f, line * 0.62f), large = std::min(13.0f, line * 0.86f);
-        paint_.framed(x, y, w + 24, h, std::min(9.0f, line), team.ground, forward > 0.5f ? HOT_PINK : team.line, forward > 0.5f ? 2 : 1, 5);
+        paint_.framed(x, y, w + 24, h, std::min(9.0f, line), team.ground, forward > 0.5f ? selectionColor() : team.line, forward > 0.5f ? 2 : 1, 5);
         paint_.icon(team.icon, x + 4, y + (line - 8) / 2 + 1, 8, team.line);
         paint_.setAlpha(fighter.dead ? 0.4f : 1.0f);
         float room = w - 14;
