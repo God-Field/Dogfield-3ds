@@ -1,6 +1,6 @@
 #include "assets.hpp"
-#include <fstream>
 #include "json.hpp"
+#include "read_file.hpp"
 
 namespace gf {
 
@@ -18,7 +18,9 @@ void Assets::loadFaces(FontFace (&faces)[2][2], const std::string& prefix) {
     for (int bold = 0; bold < 2; ++bold) {
         for (int large = 0; large < 2; ++large) {
             const std::string path = "romfs:/gfx/" + prefix + (bold ? "bold-" : "regular-") + (large ? "24" : "12") + ".bcfnt";
-            if (C2D_Font font = C2D_FontLoad(path.c_str())) faces[bold][large] = makeFace(font, large ? 24.0f : 12.0f);
+            const std::string data = readFile(path);
+            if (data.empty()) continue;
+            if (C2D_Font font = C2D_FontLoadFromMem(data.data(), data.size())) faces[bold][large] = makeFace(font, large ? 24.0f : 12.0f);
         }
     }
 }
@@ -44,15 +46,15 @@ bool Assets::init() {
     static const char* sheetNames[] = {"cards_0", "cards_1", "guardians", "ui", "screens"};
     for (const char* name : sheetNames) {
         std::string path = std::string("romfs:/gfx/") + name + ".t3x";
-        C2D_SpriteSheet s = C2D_SpriteSheetLoad(path.c_str());
+        const std::string data = readFile(path);
+        C2D_SpriteSheet s = data.empty() ? nullptr : C2D_SpriteSheetLoadFromMem(data.data(), data.size());
         if (s) sheets_[name] = s;
     }
 
-    std::ifstream mf("romfs:/gfx/manifest.json");
-    if (mf.is_open()) {
+    const std::string manifest = readFile("romfs:/gfx/manifest.json");
+    if (!manifest.empty()) {
         try {
-            nlohmann::json j;
-            mf >> j;
+            const nlohmann::json j = nlohmann::json::parse(manifest);
             for (auto it = j.begin(); it != j.end(); ++it) {
                 SpriteEntry se;
                 se.sheetName = it.value().value("sheet", "");

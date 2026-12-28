@@ -52,6 +52,7 @@ const AudioManager::SoundBuffer* AudioManager::loadWav(const std::string& name) 
     std::string path = "romfs:/audio/" + name + ".wav";
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return nullptr;
+    std::setvbuf(f, nullptr, _IONBF, 0); // the samples in one read, not a kilobyte at a time
 
     uint8_t hdr[44];
     if (std::fread(hdr, 1, 44, f) != 44 || std::memcmp(hdr, "RIFF", 4) != 0) {

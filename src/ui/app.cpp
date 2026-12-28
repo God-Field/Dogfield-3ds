@@ -7,6 +7,7 @@
 #endif
 #include "game/decode.hpp"
 #include "game/rules_engine.hpp"
+#include "gfx/read_file.hpp"
 
 namespace gf {
 
@@ -18,7 +19,8 @@ App::~App() {
     net_.shutdown();
 }
 
-bool App::init(const char* testServer) {
+bool App::init(const char* testServer, u64 startMs) {
+    (void)startMs;
     config_.load();
     accounts_.load();
 #ifdef GODFIELD_MONKEY
@@ -35,14 +37,16 @@ bool App::init(const char* testServer) {
 
     loadLanguage(config_.language);
     net_.init();
+#ifdef GODFIELD_LOG
+    log("started after " + std::to_string(osGetTime() - startMs) + " ms");
+#endif
     return true;
 }
 
 void App::loadLanguage(const std::string& langKey) {
     auto readJson = [](const std::string& path, nlohmann::json& out) -> bool {
-        std::ifstream f(path);
-        if (!f.is_open()) return false;
-        try { f >> out; return true; } catch (...) { return false; }
+        out = nlohmann::json::parse(readFile(path), nullptr, false);
+        return !out.is_discarded();
     };
 
     nlohmann::json enJson, activeJson;
@@ -545,9 +549,9 @@ void App::openBible() {
 }
 
 #ifdef GODFIELD_LOG
-/** To a connected debugger, and from the app that plays by itself also to the SD card. */
+/** For whoever connects to port 17492, and from the app that plays by itself also to the SD card. */
 void App::log(const std::string& text) {
-    svcOutputDebugString(text.c_str(), static_cast<s32>(text.size()));
+    logServer_.add(text);
 #ifdef GODFIELD_MONKEY
     std::ofstream(GODFIELD_DATA "monkey.log", std::ios::app) << text << "\n";
 #endif
@@ -565,8 +569,15 @@ void App::report(float dtMs) {
     sinceProgress += dtMs;
     if (!battle_ || wasOver || lastGameUpdateCount_ != lastCount) sinceProgress = 0;
     lastCount = lastGameUpdateCount_;
+    static int polls = 0;
+    if (++polls % 15 == 0) logServer_.update();
     ++frames;
-    worstMs = std::max(worstMs, dtMs);
+    // The time that dtMs leaves out when a frame takes very long
+    static u64 lastTime = osGetTime();
+    const float realMs = static_cast<float>(osGetTime() - lastTime);
+    lastTime = osGetTime();
+    worstMs = std::max(worstMs, realMs);
+    if (realMs > 150) log("slow frame: " + std::to_string(static_cast<int>(realMs)) + " ms");
     cpuMs = std::max(cpuMs, C3D_GetProcessingTime());
     gpuMs = std::max(gpuMs, C3D_GetDrawingTime());
     sinceReport += dtMs;

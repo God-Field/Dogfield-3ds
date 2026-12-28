@@ -16,6 +16,7 @@
 #include "gfx/assets.hpp"
 #include "gfx/painter.hpp"
 #include "gfx/stereo_renderer.hpp"
+#include "net/log_server.hpp"
 #include "net/config.hpp"
 #include "net/net_manager.hpp"
 #include "ui/input.hpp"
@@ -65,7 +66,7 @@ public:
     App(AudioManager& audio, Assets& assets, StereoRenderer& gfx);
     ~App();
 
-    bool init(const char* testServer = nullptr);
+    bool init(const char* testServer, u64 startMs);
     void update(float dtMs);
     void render();
     /** After the console slept or was in the HOME Menu, when the connections are dead. */
@@ -192,6 +193,7 @@ private:
     void processNetEvents();
     void handleNetEvent(const NetEvent& ev);
 #ifdef GODFIELD_LOG
+    LogServer logServer_;
     void log(const std::string& text);
     void report(float dtMs);
 #endif

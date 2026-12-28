@@ -39,6 +39,7 @@ SRCS := \
 	src/net/dogfield_backend.cpp \
 	src/net/official_backend.cpp \
 	src/net/net_manager.cpp \
+	src/net/log_server.cpp \
 	src/audio/audio_manager.cpp \
 	src/gfx/assets.cpp \
 	src/gfx/painter.cpp \
@@ -62,7 +63,7 @@ SHBIN_O := $(BUILD)/card3d_shbin.o
 monkey:
 	$(MAKE) BUILD=build/monkey DEFINES="$(DEFINES) -DGODFIELD_LOG -DGODFIELD_MONKEY" 3dsx
 
-# The normal app, telling a debugger about frame times, memory and errors.
+# The normal app, telling about frame times, memory and errors on port 17492: nc <3DS> 17492
 log:
 	$(MAKE) BUILD=build/log DEFINES="$(DEFINES) -DGODFIELD_LOG" 3dsx
 

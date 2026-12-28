@@ -12,6 +12,7 @@ static void onApt(APT_HookType hook, void*) {
 }
 
 int main(int argc, char* argv[]) {
+    const u64 startMs = osGetTime();
     romfsInit();
     cfguInit();
 
@@ -34,7 +35,7 @@ int main(int argc, char* argv[]) {
 
     {
         gf::App app(audio, assets, gfx);
-        app.init(argc > 1 ? argv[1] : nullptr);
+        app.init(argc > 1 ? argv[1] : nullptr, startMs);
 
         aptHookCookie aptCookie;
         aptHook(&aptCookie, onApt, nullptr);
