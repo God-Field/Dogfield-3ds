@@ -14,7 +14,6 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 import build_banner
-import build_logo
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -330,7 +329,6 @@ def build_meta():
     convert_image(PUBLIC / "images" / "icon.webp", META / "icon.png", (48, 48), "RGBA", keep_aspect=True)
 
     build_banner.build(META / "banner.cgfx")
-    build_logo.build(META / "logo.lz")
 
     # Banner audio (<= 3s, 22050Hz 16-bit PCM WAV)
     start_mp3 = PUBLIC / "audio" / "start-game.mp3"
