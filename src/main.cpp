@@ -1,3 +1,4 @@
+#include <cstdio>
 #include <malloc.h>
 #include <3ds.h>
 #include "audio/audio_manager.hpp"
@@ -12,9 +13,37 @@ static void onApt(APT_HookType hook, void*) {
     if (hook == APTHOOK_ONWAKEUP || hook == APTHOOK_ONRESTORE) hasSlept = true;
 }
 
+#ifdef GODFIELD_SMALL
+/** A test build without pictures and sounds, which is quick to send, takes them from a whole app sent before. */
+static bool mountFrom(const char* path) {
+    Handle file = 0;
+    if (R_FAILED(FSUSER_OpenFileDirectly(&file, ARCHIVE_SDMC, fsMakePath(PATH_EMPTY, ""), fsMakePath(PATH_ASCII, path), FS_OPEN_READ, 0))) return false;
+    u32 header[11] = {}, count = 0; // the last one tells where the files start
+    if (R_SUCCEEDED(FSFILE_Read(file, &count, 0, header, sizeof(header))) && count == sizeof(header) && header[0] == 0x58534433 && header[10]
+        && R_SUCCEEDED(romfsMountFromFile(file, header[10], "romfs"))) return true;
+    FSFILE_Close(file);
+    return false;
+}
+
+static bool mountFiles() {
+    if (mountFrom("/3ds/godfield-3ds.3dsx") || mountFrom("/3ds/godfield-3ds/godfield-3ds.3dsx")) return true;
+    gfxInitDefault();
+    consoleInit(GFX_TOP, nullptr);
+    printf("No godfield-3ds.3dsx in /3ds to take the pictures from.\nPress START.\n");
+    while (aptMainLoop() && !(hidScanInput(), hidKeysDown() & KEY_START)) gspWaitForVBlank();
+    gfxExit();
+    return false;
+}
+#else
+static bool mountFiles() {
+    romfsInit();
+    return true;
+}
+#endif
+
 int main(int argc, char* argv[]) {
     const u64 startMs = osGetTime();
-    romfsInit();
+    if (!mountFiles()) return 0;
     cfguInit();
 
     // 1 MB aligned buffer for soc:U networking

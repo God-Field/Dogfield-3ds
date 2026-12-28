@@ -16,6 +16,7 @@ BANNERTOOL := bannertool
 MAKEROM    := makerom
 
 TARGET   := godfield-3ds
+ROMFS    := --romfs=romfs
 BUILD    := build
 
 ARCH     := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
@@ -65,11 +66,15 @@ SHBIN_O := $(BUILD)/card3d_shbin.o
 monkey:
 	$(MAKE) BUILD=build/monkey DEFINES="$(DEFINES) -DGODFIELD_LOG -DGODFIELD_MONKEY" 3dsx
 
+# The same without pictures and sounds, which are taken from /3ds/godfield-3ds.3dsx, to send over a bad connection.
+monkey-small:
+	$(MAKE) BUILD=build/small ROMFS= DEFINES="$(DEFINES) -DGODFIELD_LOG -DGODFIELD_MONKEY -DGODFIELD_SMALL" 3dsx
+
 # The normal app, telling about frame times, memory and errors on port 17492: nc <3DS> 17492
 log:
 	$(MAKE) BUILD=build/log DEFINES="$(DEFINES) -DGODFIELD_LOG" 3dsx
 
-.PHONY: all 3dsx cia assets test clean monkey log
+.PHONY: all 3dsx cia assets test clean monkey monkey-small log
 
 all: 3dsx cia
 
@@ -120,7 +125,7 @@ $(BUILD)/$(TARGET).smdh: meta/icon.png
 	$(SMDHTOOL) --create "God Field" "God Field / Dogfield 3DS Client" "God-Field" $< $@
 
 $(BUILD)/$(TARGET).3dsx: $(BUILD)/$(TARGET).elf $(BUILD)/$(TARGET).smdh $(shell find romfs -type f)
-	$(3DSXTOOL) $< $@ --romfs=romfs --smdh=$(BUILD)/$(TARGET).smdh
+	$(3DSXTOOL) $< $@ $(ROMFS) --smdh=$(BUILD)/$(TARGET).smdh
 
 $(BUILD)/banner.bnr: meta/banner.png meta/banner.wav
 	$(BANNERTOOL) makebanner -i meta/banner.png -a meta/banner.wav -o $@
