@@ -31,11 +31,25 @@ AccessControlInfo:
   MemoryType              : Application
   HandleTableSize         : 512
   SystemMode              : 64MB
-  SystemModeExt           : 124MB
+  SystemModeExt           : Legacy
   CpuSpeed                : 804MHz
   EnableL2Cache           : true
   CanAccessCore2          : true
   UseExtSaveData          : false
+  DisableDebug            : false
+  EnableForceDebug        : false
+  CanWriteSharedPage      : true
+  CanUsePrivilegedPriority : false
+  CanUseNonAlphabetAndNumber : true
+  PermitMainFunctionArgument : true
+  CanShareDeviceMemory    : true
+  RunnableOnSleep         : false
+  SpecialMemoryArrange    : true
+  # Without these, consoles stop the program when it starts the sound. Emulators do not care.
+  IORegisterMapping:
+    - 1ff00000-1ff7ffff # memory of the DSP
+  MemoryMapping:
+    - 1f000000-1f5fffff:r # VRAM
   FileSystemAccess:
     - DirectSdmc
   IoAccessControl:
@@ -53,8 +67,8 @@ AccessControlInfo:
     ExitProcess: 3
     GetProcessAffinityMask: 4
     SetProcessAffinityMask: 5
-    SetProcessIdealProcessor: 6
-    GetProcessIdealProcessor: 7
+    GetProcessIdealProcessor: 6
+    SetProcessIdealProcessor: 7
     CreateThread: 8
     ExitThread: 9
     SleepThread: 10
@@ -77,38 +91,39 @@ AccessControlInfo:
     SetTimer: 27
     CancelTimer: 28
     ClearTimer: 29
-    CreateAddressArbiter: 30
-    ArbitrateAddress: 31
-    CloseHandle: 32
-    WaitSynchronization1: 33
-    WaitSynchronizationN: 34
-    SignalAndWait: 35
-    DuplicateHandle: 36
-    GetSystemTick: 37
-    GetHandleInfo: 38
-    GetSystemInfo: 39
-    GetProcessInfo: 40
-    GetThreadInfo: 41
-    ConnectToPort: 42
-    SendSyncRequest1: 43
-    SendSyncRequest2: 44
-    SendSyncRequest3: 45
-    SendSyncRequest4: 46
-    SendSyncRequest: 47
-    OpenProcess: 48
-    GetProcessId: 49
-    GetProcessIdOfThread: 50
-    GetThreadId: 51
-    GetResourceLimit: 52
-    GetResourceLimitLimitValues: 53
-    GetResourceLimitCurrentValues: 54
-    GetThreadContext: 55
-    Break: 56
-    OutputDebugString: 57
-    ControlPerformanceCounter: 58
-    CreateMemoryBlock: 71
-    MapMemoryBlock: 72
-    UnmapMemoryBlock: 73
+    CreateMemoryBlock: 30
+    MapMemoryBlock: 31
+    UnmapMemoryBlock: 32
+    CreateAddressArbiter: 33
+    ArbitrateAddress: 34
+    CloseHandle: 35
+    WaitSynchronization1: 36
+    WaitSynchronizationN: 37
+    SignalAndWait: 38
+    DuplicateHandle: 39
+    GetSystemTick: 40
+    GetHandleInfo: 41
+    GetSystemInfo: 42
+    GetProcessInfo: 43
+    GetThreadInfo: 44
+    ConnectToPort: 45
+    SendSyncRequest1: 46
+    SendSyncRequest2: 47
+    SendSyncRequest3: 48
+    SendSyncRequest4: 49
+    SendSyncRequest: 50
+    OpenProcess: 51
+    OpenThread: 52
+    GetProcessId: 53
+    GetProcessIdOfThread: 54
+    GetThreadId: 55
+    GetResourceLimit: 56
+    GetResourceLimitLimitValues: 57
+    GetResourceLimitCurrentValues: 58
+    GetThreadContext: 59
+    Break: 60
+    OutputDebugString: 61
+    ControlPerformanceCounter: 62
   ServiceAccessControl:
     - APT:U
     - ac:u
