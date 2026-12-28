@@ -54,8 +54,6 @@ def pack(data):
         for j in reversed(places):
             if i - j > 0x1000:
                 break
-            if i - j < 2: # the logo of makerom never copies from the byte before, so it may not work
-                continue
             if length and data[j:j + length + 1] != data[i:i + length + 1]:
                 continue
             n = length
