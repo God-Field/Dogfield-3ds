@@ -344,6 +344,42 @@ int main() {
     assert(cmd.has_value());
     assert((*cmd)["targetPlayerId"] == 2);
 
+    // In fog, the enemies are one unknown target. Oneself and the own team are not.
+    {
+        nlohmann::json foggy = snap1;
+        foggy["players"] = {
+            {{"id", 1}, {"userId", "u1"}, {"name", "Alice"}, {"team", 1}, {"hp", 40}, {"mp", 10}, {"cp", 20}, {"curses", {"fog"}}},
+            {{"id", 2}, {"userId", "u2"}, {"name", "Bob"}, {"team", 2}, {"hp", 40}, {"mp", 10}, {"cp", 20}},
+            {{"id", 3}, {"userId", "u3"}, {"name", "Carol"}, {"team", 1}, {"hp", 40}, {"mp", 10}, {"cp", 20}},
+            {{"id", 4}, {"userId", "u4"}, {"name", "Dave"}, {"team", 2}, {"hp", 40}, {"mp", 10}, {"cp", 20}}
+        };
+        foggy["players"][0]["items"] = {{{"id", 101}, {"modelId", fireSword->id}, {"fakeModelId", 0}, {"used", false}}};
+        foggy["events"] = nlohmann::json::array();
+        BattleSession blind(catalog, rules, "u1", true);
+        blind.receive(decodeGameState(foggy));
+        for (int i = 0; i < 40; ++i) blind.update(100.0f);
+        assert(blind.isOwnTurn() && blind.isAimBlind());
+        assert(blind.findFighter(2)->isHidden() && blind.findFighter(4)->isHidden() && !blind.findFighter(3)->isHidden());
+        blind.toggleHandCard(0);
+        const int aimed = blind.command().aimPlayerId;
+        assert(aimed == 2 || aimed == 4);
+        assert(blind.isAimedAt(*blind.findFighter(2)) && blind.isAimedAt(*blind.findFighter(4)) && !blind.isAimedAt(*blind.findFighter(3)));
+        assert(blind.aimTargets().size() == 1 && blind.aimTargets()[0]->id == aimed);
+        while (blind.popSound()) {}
+        blind.aimAt(3);
+        assert(*blind.popSound() == "target-player");
+        assert(blind.isAimedAt(*blind.findFighter(3)) && !blind.isAimedAt(*blind.findFighter(2)) && !blind.isAimedAt(*blind.findFighter(4)));
+        blind.aimAt(blind.aimTargets()[0]->id);
+        assert(*blind.popSound() == "fog" && blind.isAimedAt(*blind.findFighter(2)) && blind.isAimedAt(*blind.findFighter(4)));
+
+        // With one enemy left, there is no doubt.
+        foggy["players"][3]["dead"] = true;
+        BattleSession sure(catalog, rules, "u1", true);
+        sure.receive(decodeGameState(foggy));
+        for (int i = 0; i < 40; ++i) sure.update(100.0f);
+        assert(!sure.isAimBlind() && sure.aimTargets().size() == 1 && sure.aimTargets()[0]->id == 2);
+    }
+
     // Snapshot 2: attack -> hit -> dealDamage -> addCurse -> die -> endGame
     nlohmann::json snap2 = {
         {"updateCount", 2},

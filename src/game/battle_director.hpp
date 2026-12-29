@@ -187,6 +187,10 @@ public:
     bool canReachTheDead() const;
     /** Whom the buttons go through. */
     std::vector<const Fighter*> aimTargets() const;
+    /** In fog, the server picks one of the enemies, whoever is aimed at. */
+    bool isAimBlind() const;
+    /** Whether the command goes to this one, or in fog perhaps. */
+    bool isAimedAt(const Fighter& fighter) const;
 
     const std::vector<HandCard>& hand() const { return hand_; }
     const std::optional<HandCard>& tradeCard() const { return tradeCard_; }

@@ -71,7 +71,7 @@ void App::prepareBattle() {
     // Those who take part come forward.
     const auto& board = battle_->board();
     for (const auto& fighter : battle_->fighters()) {
-        bool isForward = battle_->isOwnTurn() && battle_->command().phase == CommandPhase::Attack && battle_->command().aimPlayerId == fighter.id;
+        bool isForward = battle_->isOwnTurn() && battle_->isAimedAt(fighter);
         if (const auto& badge = board.badges[static_cast<int>(board.targetSide())]) isForward |= badge->fighterId == fighter.id && badge->cover != CardCover::Closed;
         float& forward = rosterForward_[fighter.id];
         forward += ((isForward && !board.isOver ? 1.0f : 0.0f) - forward) * (1 - std::exp(-frameMs_ / 90));
@@ -276,16 +276,18 @@ void App::drawRoster() {
         paint_.icon(team.icon, x + 4, y + (line - 8) / 2 + 1, 8, team.line);
         paint_.setAlpha(fighter.dead ? 0.4f : 1.0f);
         float room = w - 14;
-        if (!fighter.guardian.empty()) {
+        // Behind fog, only the name is left.
+        const bool isHidden = fighter.isHidden();
+        if (!fighter.guardian.empty() && !isHidden) {
             drawArt("guardians/small/" + fighter.guardian, i18n_.guardianName(fighter.guardian), guardianColor(fighter.guardian), x + w - 21, y - 1, 22, 17.6f);
             room -= 20;
         }
-        paint_.text(fighter.shownName(), x + 13, y + 1, room, line, {std::min(15.0f, line * 0.9f), fighter.dead ? TEXT : nameColor(fighter), true, Align::Center});
+        paint_.text(fighter.shownName(), x + 13, y + (isHidden ? 0 : 1), room, isHidden ? h : line, {std::min(15.0f, line * 0.9f), fighter.dead ? TEXT : nameColor(fighter), true, Align::Center});
         if (isRated && fighter.hasRating) {
             paint_.text(std::to_string(fighter.rating), x + 6, y + line, 40, line - 1, {large, BLUE, true, Align::Center});
             paint_.text((fighter.ratingGain > 0 ? "+" : "") + std::to_string(fighter.ratingGain), x + 48, y + line, 32, line - 1,
                         {large, fighter.ratingGain > 0 ? GREEN_BRIGHT : fighter.ratingGain < 0 ? RED_DARK : TEXT, true, Align::Center});
-        } else {
+        } else if (!isHidden) {
             const std::pair<const char*, int> stats[] = {{"hp", fighter.stats.hp}, {"mp", fighter.stats.mp}, {"cp", fighter.stats.cp}};
             for (int i = 0; i < 3; ++i) {
                 static const float lefts[] = {4, 33, 63};
@@ -294,8 +296,8 @@ void App::drawRoster() {
             }
         }
         paint_.setAlpha(1.0f);
-        curses.push_back({&fighter, x + 4, isTight ? y + h - 4.5f : y + h - 7, paint_.depth()});
-        if (fighter.isHidden()) paint_.round(x, y, w + 24, h, std::min(9.0f, line), FOG, 5);
+        if (!isHidden) curses.push_back({&fighter, x + 4, isTight ? y + h - 4.5f : y + h - 7, paint_.depth()});
+        if (isHidden) paint_.round(x, y, w + 24, h, std::min(9.0f, line), FOG, 5);
         if (fighter.confusionCount > 0) {
             paint_.rect(x + 6, y, w, 2, ORANGE);
             paint_.rect(x + 6, y + h - 2, w, 2, ORANGE);
@@ -306,7 +308,6 @@ void App::drawRoster() {
     // Over all rows, or the next one would cover them in a full room. There is space for five, the most that one can have.
     for (const auto& row : curses) {
         paint_.setDepth(row.depth);
-        paint_.setAlpha(row.fighter->isHidden() ? 0.35f : 1.0f);
         float left = row.x;
         for (const auto& curse : row.fighter->curses) {
             drawArt("curses/small/" + curse, i18n_.curseName(curse), curseColor(curse), left, row.y, isTight ? 11 : 16, isTight ? 11 : 16);

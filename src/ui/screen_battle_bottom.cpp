@@ -440,7 +440,17 @@ void App::drawActions() {
 void App::drawTargets(float x, float y, float w, float h) {
     const Fighter* self = battle_->self();
     std::vector<const Fighter*> fighters;
-    for (const auto& fighter : battle_->fighters()) if (battle_->canAimAt(fighter)) fighters.push_back(&fighter);
+    // In fog, nobody can tell the enemies apart: one button stands for all of them.
+    const bool isBlind = battle_->isAimBlind();
+    const Fighter* unknown = nullptr;
+    for (const auto& fighter : battle_->fighters()) {
+        if (!battle_->canAimAt(fighter)) continue;
+        if (isBlind && fighter.isHidden()) {
+            if (unknown) continue;
+            unknown = &fighter;
+        }
+        fighters.push_back(&fighter);
+    }
     // Nine do not fit. The large roster still has oneself then.
     if (fighters.size() > 8 && self) std::erase_if(fighters, [&](const Fighter* fighter) { return fighter->id == self->id; });
     const int count = static_cast<int>(fighters.size()), rows = 2, columns = std::max(1, (count + rows - 1) / rows);
@@ -449,7 +459,14 @@ void App::drawTargets(float x, float y, float w, float h) {
         const Fighter& fighter = *fighters[i];
         const TeamLook& team = teamLook(fighter.team);
         const float left = x + (i % columns) * (chipWidth + gap), top = y + (i / columns) * (chipHeight + gap);
-        const bool isAimed = battle_->command().aimPlayerId == fighter.id;
+        const bool isAimed = battle_->isAimedAt(fighter);
+        if (&fighter == unknown) {
+            paint_.framed(left, top, chipWidth, chipHeight, 7, PERIWINKLE, isAimed ? selectionColor() : INDIGO, isAimed ? 2 : 1);
+            paint_.text("?", left + 4, top, chipWidth - 8, chipHeight, {17, LAVENDER, true, Align::Center});
+            if (!press(left, top, chipWidth, chipHeight, 7)) continue;
+            if (!isAimed) battle_->aimAt(battle_->aimTargets()[0]->id);
+            return;
+        }
         paint_.framed(left, top, chipWidth, chipHeight, 7, team.ground, isAimed ? selectionColor() : team.line, isAimed ? 2 : 1);
         paint_.text(fighter.shownName(), left + 4, top, chipWidth - 8, chipHeight, {14, nameColor(fighter), true, Align::Center});
         if (fighter.isHidden()) paint_.round(left, top, chipWidth, chipHeight, 7, FOG);
@@ -538,7 +555,7 @@ void App::drawWideRoster() {
     for (const auto& fighter : fighters) {
         const TeamLook& team = teamLook(fighter.team);
         const float x = 8, name = 122, w = 304, size = std::min(17.0f, h * 0.62f);
-        const bool isAimed = battle_->command().phase == CommandPhase::Attack && battle_->command().aimPlayerId == fighter.id;
+        const bool isAimed = battle_->isAimedAt(fighter);
         if (isAimed) drawFocus(x, y, w, h, std::min(12.0f, h / 2));
         paint_.framed(x, y, w, h, std::min(12.0f, h / 2), team.ground, team.line, 1, 5);
         paint_.icon(team.icon, x + 6, y + (h - 12) / 2, 12, team.line);
@@ -548,7 +565,8 @@ void App::drawWideRoster() {
             const int count = static_cast<int>(fighter.usedMiracles.size());
             const float art = h - 2, room = w - name - art, gap = count > 1 ? std::min(art, room / (count - 1)) : art;
             for (int i = 0; i < count; ++i) drawItemArt(*fighter.usedMiracles[i], x + name + i * gap, y + 1, art);
-        } else {
+        } else if (!fighter.isHidden()) {
+            // Behind fog, only the name is left.
             const std::pair<const char*, int> stats[] = {{"hp", fighter.stats.hp}, {"mp", fighter.stats.mp}, {"cp", fighter.stats.cp}};
             const bool hasCurses = !fighter.curses.empty();
             for (int i = 0; i < 3; ++i) {
@@ -562,7 +580,7 @@ void App::drawWideRoster() {
         paint_.setAlpha(1.0f);
         if (fighter.isHidden()) paint_.round(x, y, w, h, std::min(12.0f, h / 2), FOG, 5);
         if (press(x, y, w, h, 8) && battle_->command().phase == CommandPhase::Attack && battle_->canAimAt(fighter)) {
-            battle_->aimAt(fighter.id);
+            if (!isAimed) battle_->aimAt(fighter.id);
             battleTab_ = BattleTab::Hand;
         }
         y += step;

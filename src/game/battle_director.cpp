@@ -176,10 +176,28 @@ bool BattleSession::canAimAt(const Fighter& fighter) const {
 }
 
 std::vector<const Fighter*> BattleSession::aimTargets() const {
-    if (!isForTheDead(command_, hand_)) return enemiesOfSelf();
+    if (!isForTheDead(command_, hand_)) {
+        std::vector<const Fighter*> enemies = enemiesOfSelf();
+        if (!isAimBlind()) return enemies;
+        // One of them stands for all.
+        const auto aimed = std::find_if(enemies.begin(), enemies.end(), [&](const Fighter* enemy) { return enemy->id == command_.aimPlayerId; });
+        return {aimed == enemies.end() ? enemies[std::rand() % enemies.size()] : *aimed};
+    }
     std::vector<const Fighter*> targets;
     for (const auto& fighter : fighters_) if (fighter.dead && canAimAt(fighter)) targets.push_back(&fighter);
     return targets;
+}
+
+bool BattleSession::isAimBlind() const {
+    const auto* s = self();
+    return s && !s->dead && s->hasCurse("fog") && enemiesOfSelf().size() >= 2;
+}
+
+bool BattleSession::isAimedAt(const Fighter& fighter) const {
+    if (command_.phase != CommandPhase::Attack || command_.aimPlayerId == 0) return false;
+    if (fighter.id == command_.aimPlayerId) return true;
+    const Fighter* aimed = findFighter(command_.aimPlayerId);
+    return isAimBlind() && aimed && aimed->isHidden() && fighter.isHidden();
 }
 
 bool BattleSession::canReachTheDead() const { return isForTheDead(command_, hand_) && !aimTargets().empty(); }
@@ -684,8 +702,9 @@ void BattleSession::aimAt(int fighterId) {
     if (isPlaying_ || command_.phase != CommandPhase::Attack || command_.aimPlayerId == fighterId) return;
     if (const auto* fighter = findFighter(fighterId); fighter && !canAimAt(*fighter)) return;
     command_.aimPlayerId = fighterId;
-    pushSound("target-player");
     const auto* s = self();
+    const auto* aimed = findFighter(fighterId);
+    pushSound(aimed && s && aimed->isEnemyOf(*s) && isAimBlind() ? "fog" : "target-player");
     bool isOther = (fighterId != 0 && (!s || fighterId != s->id));
     Side tgtSide = board_.targetSide();
     if (isOther) {
