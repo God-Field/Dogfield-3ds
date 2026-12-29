@@ -423,7 +423,8 @@ private:
     void renderTopControls();
     void drawControlsSheet(float x, float y, float w);
     /** A button of the console, like "A", "ZL" or "START". */
-    float drawKey(const std::string& key, float x, float y, float size);
+    void drawKey(const std::string& key, float x, float y, float size);
+    float keyWidth(const std::string& key, float size) const;
     std::string controlsLabel() const;
     std::string controlsPageName(int page) const;
 
