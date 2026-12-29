@@ -134,7 +134,7 @@ void App::updateBattle(float) {
 }
 
 void App::renderBottomBattle() {
-    drawBackdrop(battle_->fogCover() == CoverState::On ? "fog" : battle_->isDark() ? "tiebreak" : "room", true);
+    drawBattleBackdrop(true);
     // Whoever only watches has no hand, and sees how everybody stands instead.
     if (battleTab_ == BattleTab::Hand && !battle_->self() && !canPlayAgain()) {
         drawWideRoster();
@@ -556,6 +556,7 @@ void App::drawWideRoster() {
         const TeamLook& team = teamLook(fighter.team);
         const float x = 8, name = 122, w = 304, size = std::min(17.0f, h * 0.62f);
         const bool isAimed = battle_->isAimedAt(fighter);
+        const float fog = fogAround(fighter.id);
         if (isAimed) drawFocus(x, y, w, h, std::min(12.0f, h / 2));
         paint_.framed(x, y, w, h, std::min(12.0f, h / 2), team.ground, team.line, 1, 5);
         paint_.icon(team.icon, x + 6, y + (h - 12) / 2, 12, team.line);
@@ -565,8 +566,9 @@ void App::drawWideRoster() {
             const int count = static_cast<int>(fighter.usedMiracles.size());
             const float art = h - 2, room = w - name - art, gap = count > 1 ? std::min(art, room / (count - 1)) : art;
             for (int i = 0; i < count; ++i) drawItemArt(*fighter.usedMiracles[i], x + name + i * gap, y + 1, art);
-        } else if (!fighter.isHidden()) {
+        } else if (fog < 1) {
             // Behind fog, only the name is left.
+            paint_.setAlpha((fighter.dead ? 0.4f : 1.0f) * (1 - fog));
             const std::pair<const char*, int> stats[] = {{"hp", fighter.stats.hp}, {"mp", fighter.stats.mp}, {"cp", fighter.stats.cp}};
             const bool hasCurses = !fighter.curses.empty();
             for (int i = 0; i < 3; ++i) {
@@ -577,8 +579,9 @@ void App::drawWideRoster() {
             for (size_t i = 0; i < fighter.curses.size(); ++i) drawArt("curses/small/" + fighter.curses[i], i18n_.curseName(fighter.curses[i]), curseColor(fighter.curses[i]), x + name + 4 + i * 20, y + h - 17, 18, 18);
             if (!fighter.guardian.empty()) drawArt("guardians/medium/" + fighter.guardian, i18n_.guardianName(fighter.guardian), guardianColor(fighter.guardian), x + w - 44, y + (h - 34) / 2, 42, 34);
         }
+        paint_.setAlpha(fog);
+        if (fog > 0) paint_.round(x, y, w, h, std::min(12.0f, h / 2), FOG, 5);
         paint_.setAlpha(1.0f);
-        if (fighter.isHidden()) paint_.round(x, y, w, h, std::min(12.0f, h / 2), FOG, 5);
         if (press(x, y, w, h, 8) && battle_->command().phase == CommandPhase::Attack && battle_->canAimAt(fighter)) {
             if (!isAimed) battle_->aimAt(fighter.id);
             battleTab_ = BattleTab::Hand;

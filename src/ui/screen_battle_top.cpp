@@ -76,24 +76,49 @@ void App::prepareBattle() {
         float& forward = rosterForward_[fighter.id];
         forward += ((isForward && !board.isOver ? 1.0f : 0.0f) - forward) * (1 - std::exp(-frameMs_ / 90));
     }
+
+    // Fog closes and lifts within half a second, but is there at once in a battle that one comes back to.
+    auto close = [&](int id, bool isClosed) {
+        const auto [fog, isNew] = fogClosed_.try_emplace(id, isClosed ? 1.0f : 0.0f);
+        if (!isNew) fog->second = std::clamp(fog->second + (isClosed ? frameMs_ : -frameMs_) / 500, 0.0f, 1.0f);
+    };
+    close(0, battle_->fogCover() == CoverState::On);
+    for (const auto& fighter : battle_->fighters()) close(fighter.id, fighter.isHidden());
+}
+
+float App::fogAround(int fighterId) const {
+    const auto found = fogClosed_.find(fighterId);
+    if (found == fogClosed_.end()) return 0;
+    return found->second * found->second * (3 - 2 * found->second);
+}
+
+void App::drawBattleBackdrop(bool isBottom) {
+    const float fog = fogAround(0);
+    if (fog < 1) drawBackdrop(battle_->isLastJudgment() ? "tiebreak" : "room", isBottom);
+    if (fog <= 0) return;
+    paint_.setAlpha(fog);
+    drawBackdrop("fog", isBottom);
+    paint_.setAlpha(1.0f);
 }
 
 /** Clouds before and behind the board. Fog brings more of them. */
 void App::drawScenery(bool isFront) {
-    const bool isFoggy = battle_->fogCover() != CoverState::Off, isDark = battle_->isDark();
-    if (isFront && !isFoggy) return;
+    const float fog = fogAround(0);
+    if (isFront && fog <= 0) return;
     struct Cloud { float y, size, speed, depth; };
     static const Cloud behind[] = {{18, 190, 5, -1.1f}, {96, 230, 8, -0.9f}, {150, 170, 12, -0.7f}};
     static const Cloud before[] = {{182, 220, 14, 0.9f}, {8, 170, 19, 1.0f}};
     const Cloud* clouds = isFront ? before : behind;
-    const uint32_t color = isFoggy ? rgb(0xeef0ff) : isDark ? rgb(0xaa77cc) : rgb(0xffffff);
+    const bool isDark = battle_->isLastJudgment();
+    auto toFog = [&](int from, int to) { return static_cast<uint32_t>(from + (to - from) * fog); };
+    const uint32_t color = rgb(toFog(isDark ? 0xaa : 0xff, 0xee) << 16 | toFog(isDark ? 0x77 : 0xff, 0xf0) << 8 | toFog(isDark ? 0xcc : 0xff, 0xff));
     for (int i = 0; i < (isFront ? 2 : 3); ++i) {
         const Cloud& cloud = clouds[i];
         const float road = 400 + cloud.size, x = std::fmod(timeSec_ * cloud.speed + i * 230, road) - cloud.size;
         paint_.setDepth(cloud.depth);
         // Those in front are gone before they reach the values of the prophets.
         const float fade = isFront ? std::clamp((ROSTER_LEFT + 30 - x - cloud.size) / 80, 0.0f, 1.0f) : 1.0f;
-        paint_.setAlpha(isFront ? 0.4f * fade : isFoggy ? 0.7f : 0.6f);
+        paint_.setAlpha(isFront ? 0.4f * fade * fog : 0.6f + 0.1f * fog);
         paint_.icon("icons/cloud", x, cloud.y, cloud.size, color);
     }
     paint_.setAlpha(1.0f);
@@ -113,7 +138,7 @@ void App::drawScenery(bool isFront) {
 
 void App::renderTopBattle() {
     const auto& board = battle_->board();
-    drawBackdrop(battle_->fogCover() == CoverState::On ? "fog" : battle_->isDark() ? "tiebreak" : "room", false);
+    drawBattleBackdrop(false);
     drawScenery(false);
     drawTitleBar(i18n_.modeName(roomMode_));
 
@@ -274,20 +299,22 @@ void App::drawRoster() {
         const float x = std::round(ROSTER_LEFT - 4 * forward), w = ROSTER_WIDTH, small = std::min(9.0f, line * 0.62f), large = std::min(13.0f, line * 0.86f);
         paint_.framed(x, y, w + 24, h, std::min(9.0f, line), team.ground, forward > 0.5f ? selectionColor() : team.line, forward > 0.5f ? 2 : 1, 5);
         paint_.icon(team.icon, x + 4, y + (line - 8) / 2 + 1, 8, team.line);
-        paint_.setAlpha(fighter.dead ? 0.4f : 1.0f);
+        // Behind fog, only the name is left, and moves to the middle.
+        const float fog = fogAround(fighter.id), shown = fighter.dead ? 0.4f : 1.0f;
         float room = w - 14;
-        // Behind fog, only the name is left.
-        const bool isHidden = fighter.isHidden();
-        if (!fighter.guardian.empty() && !isHidden) {
+        paint_.setAlpha(shown * (1 - fog));
+        if (!fighter.guardian.empty() && fog < 1) {
             drawArt("guardians/small/" + fighter.guardian, i18n_.guardianName(fighter.guardian), guardianColor(fighter.guardian), x + w - 21, y - 1, 22, 17.6f);
-            room -= 20;
+            room -= 20 * (1 - fog);
         }
-        paint_.text(fighter.shownName(), x + 13, y + (isHidden ? 0 : 1), room, isHidden ? h : line, {std::min(15.0f, line * 0.9f), fighter.dead ? TEXT : nameColor(fighter), true, Align::Center});
+        paint_.setAlpha(shown);
+        paint_.text(fighter.shownName(), x + 13, y + 1 - fog, room, line + (h - line) * fog, {std::min(15.0f, line * 0.9f), fighter.dead ? TEXT : nameColor(fighter), true, Align::Center});
         if (isRated && fighter.hasRating) {
             paint_.text(std::to_string(fighter.rating), x + 6, y + line, 40, line - 1, {large, BLUE, true, Align::Center});
             paint_.text((fighter.ratingGain > 0 ? "+" : "") + std::to_string(fighter.ratingGain), x + 48, y + line, 32, line - 1,
                         {large, fighter.ratingGain > 0 ? GREEN_BRIGHT : fighter.ratingGain < 0 ? RED_DARK : TEXT, true, Align::Center});
-        } else if (!isHidden) {
+        } else if (fog < 1) {
+            paint_.setAlpha(shown * (1 - fog));
             const std::pair<const char*, int> stats[] = {{"hp", fighter.stats.hp}, {"mp", fighter.stats.mp}, {"cp", fighter.stats.cp}};
             for (int i = 0; i < 3; ++i) {
                 static const float lefts[] = {4, 33, 63};
@@ -295,9 +322,10 @@ void App::drawRoster() {
                 paint_.text(std::to_string(stats[i].second), x + lefts[i] + (i == 2 ? 7 : 13), y + line, 15, line - 1, {large, TEXT, true, Align::Right});
             }
         }
+        if (fog < 1) curses.push_back({&fighter, x + 4, isTight ? y + h - 4.5f : y + h - 7, paint_.depth()});
+        paint_.setAlpha(fog);
+        if (fog > 0) paint_.round(x, y, w + 24, h, std::min(9.0f, line), FOG, 5);
         paint_.setAlpha(1.0f);
-        if (!isHidden) curses.push_back({&fighter, x + 4, isTight ? y + h - 4.5f : y + h - 7, paint_.depth()});
-        if (isHidden) paint_.round(x, y, w + 24, h, std::min(9.0f, line), FOG, 5);
         if (fighter.confusionCount > 0) {
             paint_.rect(x + 6, y, w, 2, ORANGE);
             paint_.rect(x + 6, y + h - 2, w, 2, ORANGE);
@@ -308,6 +336,7 @@ void App::drawRoster() {
     // Over all rows, or the next one would cover them in a full room. There is space for five, the most that one can have.
     for (const auto& row : curses) {
         paint_.setDepth(row.depth);
+        paint_.setAlpha(1 - fogAround(row.fighter->id));
         float left = row.x;
         for (const auto& curse : row.fighter->curses) {
             drawArt("curses/small/" + curse, i18n_.curseName(curse), curseColor(curse), left, row.y, isTight ? 11 : 16, isTight ? 11 : 16);

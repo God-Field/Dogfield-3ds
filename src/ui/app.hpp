@@ -204,6 +204,7 @@ private:
     float previewMs_ = 0.0f;   // since it changed
     float previewSeen_ = 0.0f; // 0 -> 1 while it is there
     std::unordered_map<int, float> rosterForward_; // how far each prophet has come forward, 0 to 1
+    std::unordered_map<int, float> fogClosed_;     // how far the fog has closed around each prophet, 0 to 1, and with 0 behind all of them
     float bibleTurn_ = 0.0f, bibleTilt_ = 0.0f;    // degrees, by the Circle Pad
     int trainingPlayers_ = 2;
     std::optional<int> trainingTiebreak_;
@@ -358,6 +359,10 @@ private:
 
     // Shared parts (widgets.cpp)
     void drawBackdrop(const std::string& name, bool isBottom);
+    /** The room, which fades into fog and back. */
+    void drawBattleBackdrop(bool isBottom);
+    /** How much of the fog around this prophet is there, or with 0 behind everybody. */
+    float fogAround(int fighterId) const;
     void drawTitleBar(const std::string& title, const std::string& right = "");
     /** The bars of the bottom screen, with their buttons. */
     void drawNavigation(bool hasBack);

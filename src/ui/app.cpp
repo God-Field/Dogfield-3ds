@@ -431,6 +431,7 @@ void App::openRoom(const std::string& mode, const std::string& roomId, bool isSa
     giftOpenings_.clear();
     handMotions_.clear();
     rosterForward_.clear();
+    fogClosed_.clear();
     previewItem_ = nullptr;
     heldSlot_ = -1;
     areMiraclesShown_ = false;

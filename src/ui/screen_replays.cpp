@@ -225,6 +225,7 @@ void App::openReplay(std::shared_ptr<const Recording> recording) {
     handMotions_.clear();
     giftOpenings_.clear();
     rosterForward_.clear();
+    fogClosed_.clear();
     replay_ = std::make_unique<Replay>(catalog_, roomRules(), roomMode_ == "duel", std::move(recording), replaySeat_);
     battle_ = replay_->battle();
 }
@@ -290,7 +291,7 @@ void App::updateReplay() {
 
 void App::renderBottomReplay() {
     if (!replay_) return;
-    drawBackdrop(battle_->fogCover() == CoverState::On ? "fog" : battle_->isDark() ? "tiebreak" : "room", true);
+    drawBattleBackdrop(true);
     const bool isRoster = battleTab_ == BattleTab::Roster || !battle_->self();
     if (isRoster) heldSlot_ = -1;
     if (isRoster) drawWideRoster();
