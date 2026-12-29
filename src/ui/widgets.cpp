@@ -488,6 +488,12 @@ void App::drawSheet(Sheet sheet) {
             }
             break;
         }
+        case Sheet::Controls: {
+            x = 20, y = 30, w = 280, h = 174;
+            paint_.framed(x, y, w, h, 14, MINT, BRAND, 2);
+            drawControlsSheet(x, y, w);
+            break;
+        }
         case Sheet::Abandon:
         case Sheet::DeleteAccount: {
             const bool isAccount = sheet == Sheet::DeleteAccount;

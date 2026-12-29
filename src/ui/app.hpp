@@ -51,7 +51,8 @@ enum class Sheet {
     Language,
     Abandon,
     DeleteAccount,
-    Viewer // whose hand a replay shows
+    Viewer, // whose hand a replay shows
+    Controls // what the buttons of the console do, with the list on the top screen
 };
 
 /** A chat message that rises over the top screen. */
@@ -108,6 +109,7 @@ private:
     float bibleScroll_ = 0.0f;
     bool exchangeOpen_ = false;
     Sheet sheet_ = Sheet::None;
+    int controlsPage_ = 0;
     bool areTapsBlocked_ = false; // the page under a sheet does not react
 
     // Everything that can be pressed can also be reached with the D-pad. Drawing collects the areas.
@@ -402,6 +404,7 @@ private:
     void updateBattle(float dtMs);
     void updateBible();
     void updateSettings();
+    void updateControls();
 
     void renderTopHome();
     void renderBottomHome();
@@ -417,6 +420,12 @@ private:
     void renderBottomBible();
     void renderTopSettings();
     void renderBottomSettings();
+    void renderTopControls();
+    void drawControlsSheet(float x, float y, float w);
+    /** A button of the console, like "A", "ZL" or "START". */
+    float drawKey(const std::string& key, float x, float y, float size);
+    std::string controlsLabel() const;
+    std::string controlsPageName(int page) const;
 
     void renderTopBattle();
     void drawBoardSide(Side side);

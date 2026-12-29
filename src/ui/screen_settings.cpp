@@ -19,7 +19,7 @@ static std::string motionLabel(const std::string& language) {
 
 void App::updateSettings() {
     if (input_.pressed(KEY_Y)) return openBible();
-    updateFocus(160, 42);
+    updateFocus(108, 42);
     if (!input_.pressed(KEY_B)) return;
     audio_.play("click");
     signedInOnce_ ? enterMenu() : goHome();
@@ -47,26 +47,33 @@ void App::renderBottomSettings() {
     drawNavigation(true);
     drawFooter(false);
 
-    auto control = [&](float y, const std::string& icon, const std::string& label, bool isOn = false) {
-        paint_.framed(40, y, 240, 28, 7, isOn ? BRAND : MINT, BRAND, 1);
-        if (!icon.empty()) paint_.icon("icons/" + icon, 47, y + 4, 20, isOn ? MINT : BRAND);
-        paint_.text(label, 72, y, 176, 28, {16, isOn ? MINT : BRAND, true, Align::Center});
-        return press(40, y, 240, 28, 7);
+    auto control = [&](float x, float y, float w, const std::string& icon, const std::string& label, bool isOn = false) {
+        paint_.framed(x, y, w, 28, 7, isOn ? BRAND : MINT, BRAND, 1);
+        if (!icon.empty()) paint_.icon("icons/" + icon, x + 7, y + 4, 20, isOn ? MINT : BRAND);
+        const float edge = icon.empty() ? 8 : 32;
+        paint_.text(label, x + edge, y, w - (w > 200 ? 2 * edge : edge + 8), 28, {16, isOn ? MINT : BRAND, true, Align::Center});
+        return press(x, y, w, 28, 7);
     };
-    if (control(28, "language", i18n_.langName(config_.language))) {
+    if (control(40, 28, 136, "language", i18n_.langName(config_.language))) {
         audio_.play("click");
         sheet_ = Sheet::Language;
     }
     const std::string depth = config_.depth3d > 1.1f ? "3D  x1.3" : config_.depth3d > 0.1f ? "3D  x1" : "3D  -";
-    if (control(60, "", depth)) {
+    if (control(182, 28, 98, "", depth)) {
         audio_.play("click");
         config_.depth3d = config_.depth3d < 0.2f ? 1.0f : config_.depth3d < 1.1f ? 1.3f : 0.0f;
         gfx_.setDepthScale(config_.depth3d);
         config_.save();
     }
 
+    if (control(40, 60, 240, "", controlsLabel())) {
+        audio_.play("click");
+        sheet_ = Sheet::Controls;
+    }
+    drawKey("pad", 48, 65, 18);
+
     // Filled while it is on, like the chosen server
-    if (control(92, config_.battleMotion ? "selection" : "close", motionLabel(config_.language), config_.battleMotion)) {
+    if (control(40, 92, 240, config_.battleMotion ? "selection" : "close", motionLabel(config_.language), config_.battleMotion)) {
         audio_.play("click");
         config_.battleMotion = !config_.battleMotion;
         config_.save();

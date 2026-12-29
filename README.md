@@ -19,6 +19,7 @@ A native C++20 Nintendo (New) 3DS client for [God-Field/Dogfield](https://github
   - Training, Royal Duel (with rating & top rankings), Private Rooms (teams, lock, tiebreak GF, shuffle, chat), Bible card/curse/element/guardian reference, Settings, and all 10 upstream languages, with bundled fonts for Japanese, Korean and Chinese.
   - The card under the cursor is shown large on the top screen. Hands of any size fit (18 cards by default, up to 99 by room rules), and Discard is a button of its own. Gifts drop in, open, and slide to their sorted place. Targets can be tapped under the hand.
   - **Battle motion** in Settings: attacks lean in, hits push back and heavy damage shakes the board. Off keeps the board calm; the timing is the same.
+  - **Controls** in Settings lists what every button does, in all 10 languages.
 - **Cards of mods**: rooms can have cards, curses, elements, guardians and categories of [mods](https://github.com/God-Field/Dogfield-mods), and changes to the original cards. They come from `/mods.json` and from the setup of the room, are in the Bible while the room has them, and get their pictures from the server. Until a picture is there, the card has its first letter. What a mod does in its own `client.tsx` does not exist here, except for the Moon Amulet, which can be used on the dead, and the lightning of Storm.
 - **HOME Menu**: the `.cia` has a moving 3D banner, where cards circle around the logo (`tools/build_banner.py`), and a start logo of its own (`tools/build_logo.py`).
 - **Mod-Ready Data Architecture**:

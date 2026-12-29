@@ -150,6 +150,7 @@ void App::update(float dtMs) {
             sheet_ = Sheet::None;
             return;
         }
+        if (sheet_ == Sheet::Controls) updateControls();
         updateFocus(sheet_ == Sheet::Language ? 90 : 60, 60);
         return;
     }
@@ -690,7 +691,7 @@ void App::render() {
                 case Page::Duel:     renderTopDuel(); break;
                 case Page::Rooms:    renderTopRooms(); break;
                 case Page::Room:     battle_ ? renderTopBattle() : cup_.cup ? renderTopCup() : renderTopRoomLobby(); break;
-                case Page::Settings: renderTopSettings(); break;
+                case Page::Settings: sheet_ == Sheet::Controls ? renderTopControls() : renderTopSettings(); break;
                 case Page::Replays:  renderTopReplays(); break;
                 case Page::Replay:   if (battle_) renderTopBattle(); break;
             }

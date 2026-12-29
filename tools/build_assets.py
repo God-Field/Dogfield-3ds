@@ -169,6 +169,17 @@ def convert_font(ttf: Path, whitelist: Path, name: str):
         (ROMFS / "gfx" / f"{font.name}.gz").write_bytes(gzip.compress(font.read_bytes(), 9, mtime=0))
 
 
+def own_texts(language: str) -> set[str]:
+    """The letters of the texts that the sources have in this language, as in {"ko", "..."} or {"ko", {"...", "..."}}."""
+    letters = set()
+    for source in sorted((ROOT / "src" / "ui").glob("*.cpp")):
+        parts = re.split(r'\{"(ja|es|fr|ko|pt|ru|tr|en|zh-hans|zh-hant)", ', source.read_text(encoding="utf-8"))
+        for key, text in zip(parts[1::2], parts[2::2]):
+            if key == language:
+                letters.update("".join(re.findall(r'"((?:[^"\\]|\\.)*)"', text.split("};")[0])))
+    return letters
+
+
 def build_asian_font(tmp: Path, language: str, weight: str) -> str:
     from fontTools import subset
     from fontTools.ttLib import TTFont
@@ -176,7 +187,7 @@ def build_asian_font(tmp: Path, language: str, weight: str) -> str:
     # The names of all languages are in every font, for the list to choose one from.
     texts = PUBLIC / "i18n"
     letters = set((texts / f"{language}.json").read_text(encoding="utf-8")) | set((texts / "en.json").read_text(encoding="utf-8"))
-    codepoints = {ord(letter) for letter in letters | set(OWN_LETTERS) if ord(letter) >= 0x20}
+    codepoints = {ord(letter) for letter in letters | set(OWN_LETTERS) | own_texts(language) if ord(letter) >= 0x20}
     for first, last in [*FONT_RANGES[:2], *KANA_AND_PUNCTUATION]:
         codepoints.update(range(first, last + 1))
     font = TTFont(ASIAN_FONTS / f"NotoSansCJK-{weight.title()}.ttc", fontNumber=ASIAN_LANGUAGES[language])

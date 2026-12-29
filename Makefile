@@ -62,6 +62,7 @@ SRCS := \
 	src/ui/screen_home_menu.cpp \
 	src/ui/screen_bible.cpp \
 	src/ui/screen_settings.cpp \
+	src/ui/screen_controls.cpp \
 	src/ui/screen_lobby.cpp \
 	src/ui/screen_rooms.cpp \
 	src/ui/screen_cup.cpp \
